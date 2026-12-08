@@ -5,6 +5,43 @@ from pathlib import Path
 import pandas as pd
 
 
+def report_candidates(conn: sqlite3.Connection) -> None:
+    """Count possible links, never infer identity or rewrite historical records."""
+    columns = {row[1] for row in conn.execute("PRAGMA table_info(trades)")}
+    if not {"instrument", "pattern", "outcome", "pnl_dollars", "net_pnl"} <= columns:
+        print("Local ledger comparison unavailable: missing table or columns.")
+        return
+    print("Candidate links only (same symbol, pattern, outcome and cents; not proof of identity)")
+    for amount in ("pnl_dollars", "net_pnl"):
+        # Group both sides first so repeated learning rows cannot claim a unique match.
+        unique, ambiguous, unmatched = conn.execute(
+            f"""
+            WITH learning AS (
+                SELECT upper(trim(symbol)) AS ticker, trim(pattern) AS strategy,
+                       upper(trim(outcome)) AS label, round(pnl, 2) AS value, count(*) AS n
+                FROM agent_d_trades
+                WHERE typeof(pnl) IN ('integer','real') AND abs(pnl) < 1e308
+                  AND trim(symbol) <> '' AND upper(trim(pattern)) NOT IN ('','UNKNOWN')
+                  AND ((upper(trim(outcome))='WIN' AND round(pnl,2)>0)
+                    OR (upper(trim(outcome))='LOSS' AND round(pnl,2)<0))
+                GROUP BY 1,2,3,4
+            ), ledger AS (
+                SELECT upper(trim(instrument)) AS ticker, trim(pattern) AS strategy,
+                       upper(trim(outcome)) AS label, round({amount},2) AS value, count(*) AS m
+                FROM trades WHERE typeof({amount}) IN ('integer','real')
+                GROUP BY 1,2,3,4
+            )
+            SELECT total(CASE WHEN n=1 AND m=1 THEN n END),
+                   total(CASE WHEN m IS NOT NULL AND (n>1 OR m>1) THEN n END),
+                   total(CASE WHEN m IS NULL THEN n END)
+            FROM learning LEFT JOIN ledger USING(ticker,strategy,label,value)
+            """
+        ).fetchone()
+        print(
+            f"{amount}: unique={int(unique)}, ambiguous={int(ambiguous)}, unmatched={int(unmatched)}"
+        )
+
+
 def generate_report(db_path: str = "data/trading.db") -> None:
 
     # Query performance
@@ -22,7 +59,9 @@ def generate_report(db_path: str = "data/trading.db") -> None:
     """
     uri = Path(db_path).resolve().as_uri() + "?mode=ro"
     with closing(sqlite3.connect(uri, uri=True)) as conn:
+        conn.execute("BEGIN")
         df = pd.read_sql_query(query, conn)
+        report_candidates(conn)
 
     if df.empty:
         print("No trades found in database.")

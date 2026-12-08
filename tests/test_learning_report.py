@@ -2,7 +2,26 @@ import sqlite3
 from contextlib import closing
 
 import pytest
-from generate_trading_report import generate_report
+from generate_trading_report import generate_report, report_candidates
+
+
+def test_candidate_links_require_uniqueness_on_both_sides(capsys):
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript("""
+            CREATE TABLE agent_d_trades(symbol, pattern, outcome, pnl);
+            CREATE TABLE trades(instrument, pattern, outcome, pnl_dollars, net_pnl);
+            INSERT INTO agent_d_trades VALUES
+                ('A','p','WIN',10), ('B','p','WIN',10), ('B','p','WIN',10),
+                ('C','p','WIN',10), ('D','p','LOSS',0);
+            INSERT INTO trades VALUES
+                ('A','p','WIN',11,10), ('B','p','WIN',11,10),
+                ('C','p','WIN',11,10), ('C','p','WIN',11,10);
+        """)
+        db.execute("PRAGMA query_only=ON")
+        report_candidates(db)
+    output = capsys.readouterr().out
+    assert "net_pnl: unique=1, ambiguous=3, unmatched=0" in output
+    assert "pnl_dollars: unique=0, ambiguous=0, unmatched=4" in output
 
 
 def test_report_excludes_invalid_values(tmp_path, capsys):
