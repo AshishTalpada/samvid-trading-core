@@ -30,9 +30,12 @@ def generate_report(db_path: str = "data/trading.db") -> None:
 
     print("Source: agent_d_trades (learning records, not reconciled broker fills)")
     ids = df["trade_id"].fillna("").astype(str).str.strip()
-    usable = ids[~ids.str.upper().isin(["", "UNKNOWN"])]
+    usable = ids[~ids.str.upper().isin(["", "UNKNOWN", "NONE", "NULL", "N/A"])]
+    # Check before filtering: even an invalid sibling makes the ID ambiguous.
+    unique_ids = usable[~usable.duplicated(keep=False)]
     print(f"Missing or placeholder trade IDs: {len(df) - len(usable)} of {len(df)}")
     print(f"Distinct non-placeholder trade IDs: {usable.nunique()}")
+    print(f"Rows sharing a trade ID: {len(usable) - len(unique_ids)}")
     dates = df["recorded_at"].dropna()
     if not dates.empty:
         print(f"Recorded: {dates.min()} to {dates.max()}")
@@ -41,18 +44,22 @@ def generate_report(db_path: str = "data/trading.db") -> None:
             [float("inf"), float("-inf")], float("nan")
         )
     print(f"Excluded missing or invalid P&L: {df['pnl'].isna().sum()}")
-    df = df.dropna(subset=["pnl"]).copy()
+    outcome = df["outcome"].fillna("").astype(str).str.strip().str.upper()
+    known = outcome.isin(["WIN", "LOSS"])
+    consistent = ((outcome == "LOSS") & (df.pnl < 0)) | ((outcome == "WIN") & (df.pnl > 0))
+    conflicts = known & df.pnl.notna() & ~consistent
+    eligible = df.index.isin(unique_ids.index) & consistent
+    print(f"Non-WIN/LOSS labels: {(~known).sum()}")
+    print(f"Outcome/P&L conflicts: {conflicts.sum()}")
+    print(f"Zero P&L records: {(df.pnl == 0).sum()}")
+    print(f"Excluded rows (counted once): {(~eligible).sum()} of {len(df)}")
+    df = df.loc[eligible]
     if df.empty:
-        print("No usable P&L records. Win rate unavailable.")
+        print("No unique, internally consistent WIN/LOSS records. Aggregates unavailable.")
         return
     total_trades = len(df)
     winning_trades = len(df[df["pnl"] > 0])
-    conflicts = ((df.outcome == "LOSS") & (df.pnl >= 0)) | ((df.outcome == "WIN") & (df.pnl <= 0))
-    print(f"Zero P&L records included: {(df.pnl == 0).sum()}")
-    print(f"Outcome/P&L conflicts included: {conflicts.sum()}")
-    if conflicts.any() or usable.nunique() != len(ids):
-        print("WARNING: Do not interpret these aggregates as verified performance.")
-    win_rate = (winning_trades / total_trades) * 100 if total_trades > 0 else 0
+    win_rate = winning_trades / total_trades * 100
     total_pnl = df["pnl"].sum()
     avg_pnl = df["pnl"].mean()
     avg_r = df["r_multiple"].mean()
@@ -60,7 +67,7 @@ def generate_report(db_path: str = "data/trading.db") -> None:
     max_loss = df.loc[df.pnl < 0, "pnl"].min()
 
     print("\n" + "=" * 50)
-    print("HISTORICAL LEARNING RECORDS")
+    print("FILTERED WIN/LOSS SUBSET ONLY (NOT BROKER VERIFIED)")
     print("=" * 50)
     print(f"Usable records:    {total_trades:,}")
     print(f"Positive P&L share: {win_rate:.2f}%")
