@@ -178,6 +178,8 @@ class IBKRConnection:
                 return False, f"INVALID_ORDER: Non-positive size/price for {symbol}."
 
             # 0a. TradingState FSM gate — block new entries if HALTED or REDUCING
+            if not is_close and getattr(self.ib, "_samvid_read_only", False) is True:
+                return False, "IBKR_READ_ONLY: TWS reported read-only API access."
             allowed, state_reason = TradingStateManager.allow_order(is_close=is_close)
             if not allowed:
                 return False, state_reason

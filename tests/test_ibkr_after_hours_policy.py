@@ -21,6 +21,15 @@ def _ready_ibkr_connection(monkeypatch):
     return conn
 
 
+def test_paper_socket_with_read_only_access_blocks_entries(monkeypatch):
+    conn = _ready_ibkr_connection(monkeypatch)
+    conn.is_extended_hours.return_value = False
+    conn.ib._samvid_read_only = True
+    allowed, reason = conn.validate_order_pre_flight("MSFT", "BUY", 10, 410.0, account_id="TEST123")
+    assert not allowed
+    assert "IBKR_READ_ONLY" in reason
+
+
 def test_ibkr_after_hours_blocks_new_entries_by_default(monkeypatch):
     monkeypatch.delenv("SOVEREIGN_ALLOW_AFTER_HOURS_IBKR_ENTRIES", raising=False)
     conn = _ready_ibkr_connection(monkeypatch)

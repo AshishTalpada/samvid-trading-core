@@ -232,6 +232,8 @@ class TradingSystem:
         if component == "ibkr":
             try:
                 if getattr(self, "ibkr_client", None) and self.ibkr_client.isConnected():
+                    if getattr(self.ibkr_client, "_samvid_read_only", False) is True:
+                        return "YELLOW READ-ONLY"
                     return "GREEN ONLINE"
             except Exception as exc:
                 logger.debug("Startup status probe failed for IBKR: %s", exc)
@@ -1020,6 +1022,10 @@ class TradingSystem:
         open_positions = len(getattr(brain, "positions", []) or []) if brain else 0
 
         ibkr_status = (ibkr_value or "unknown").upper()
+        ibkr_detail = ""
+        if getattr(getattr(self, "ibkr_client", None), "_samvid_read_only", False) is True:
+            ibkr_status = "READ_ONLY"
+            ibkr_detail = "TWS reported read-only API access. Reconnect after any permission change."
         mt5_status = (mt5_value or "unknown").upper()
         openbb = getattr(self, "_openbb_provider", None)
         dhatu = getattr(self, "dhatu_oracle", None)
@@ -1091,7 +1097,7 @@ class TradingSystem:
                 maintenance_detail = f"telemetry error: {type(exc).__name__}"
 
         components = [
-            ComponentHealth("ibkr_execution", ibkr_status, critical=self.requires_ibkr_connection),
+            ComponentHealth("ibkr_execution", ibkr_status, ibkr_detail, critical=self.requires_ibkr_connection),
             ComponentHealth("mt5", mt5_status, critical=False),
             ComponentHealth("openbb", openbb_status, openbb_detail, critical=False),
             ComponentHealth("dhatu", "ONLINE" if dhatu else "OFFLINE", critical=True),
@@ -1398,6 +1404,9 @@ class TradingSystem:
                     _contract: Any = None,
                 ) -> None:
                     nonlocal broker_connect_error
+                    if int(error_code) == 321 and "read-only" in error_text.lower():
+                        client._samvid_read_only = True
+                        logger.warning("IBKR API is read-only. Order execution unavailable.")
                     if int(error_code) == 10141:
                         broker_connect_error = f"IBKR {error_code}: {error_text.rstrip(' .')}"
 
@@ -1432,6 +1441,7 @@ class TradingSystem:
                                     current_id,
                                     attempt_timeout,
                                 )
+                                client._samvid_read_only = False
                                 await asyncio.wait_for(
                                     client.connectAsync(
                                         host=host,
@@ -2619,6 +2629,8 @@ class TradingSystem:
                 logger.warning(
                     "STARTUP DEGRADED - IBKR execution offline; automatic reattachment active."
                 )
+            elif getattr(self.ibkr_client, "_samvid_read_only", False) is True:
+                logger.warning("STARTUP DEGRADED - IBKR connected with read-only API access.")
             elif market_open is False:
                 logger.info(
                     "STARTUP COMPLETE - system healthy; market closed, new-trade scans deferred."
