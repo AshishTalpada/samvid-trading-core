@@ -1829,14 +1829,16 @@ class DhatuOracle:
         }
 
         try:
-            from embedding_engine import SharedEmbeddingEngine
-
-            engine = SharedEmbeddingEngine()
-
-            # Embed both the narrative and the archetypes
-            narrative_vec = engine.embed([narrative])[0]
             archetype_keys = list(archetypes.keys())
-            archetype_vecs = engine.embed(list(archetypes.values()))
+
+            def embed_inputs():
+                # First use may download the model. Keep API and watchdog tasks responsive.
+                from embedding_engine import SharedEmbeddingEngine
+
+                engine = SharedEmbeddingEngine()
+                return engine.embed([narrative])[0], engine.embed(list(archetypes.values()))
+
+            narrative_vec, archetype_vecs = await asyncio.to_thread(embed_inputs)
 
             # 3. COGNITIVE CALCULATION: Cosine Similarity Resonance
             import math
