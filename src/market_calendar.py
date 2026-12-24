@@ -1,6 +1,6 @@
 """Shared regular-session calendar for US equities.
 
-This intentionally covers deterministic NYSE/Nasdaq full-day closures without a
+This covers scheduled NYSE full-day and early closures without a
 network dependency. Unscheduled closures still need an operational override.
 """
 
@@ -87,10 +87,7 @@ def us_equity_full_day_holidays(year: int) -> set[date]:
     if year >= 2022:
         holidays.add(_observed_fixed(6, 19, year))  # Juneteenth
 
-    next_new_year_observed = _observed_fixed(1, 1, year + 1)
-    if next_new_year_observed.year == year:
-        holidays.add(next_new_year_observed)
-
+    # NYSE does not observe a Saturday New Year's Day on the prior Friday.
     return {holiday for holiday in holidays if holiday.year == year}
 
 
@@ -102,18 +99,23 @@ def is_us_equity_holiday(day: date) -> bool:
     return day in us_equity_full_day_holidays(day.year)
 
 
+def regular_close_et(day: date) -> dt_time:
+    """Closing time on a trading day per https://www.nyse.com/trade/hours-calendars."""
+    thanksgiving = _nth_weekday(day.year, 11, 3, 4)
+    if day == thanksgiving + timedelta(days=1) or (day.month, day.day) in {(7, 3), (12, 24)}:
+        return dt_time(13)
+    return dt_time(16)
+
+
+def in_closing_window(now: datetime) -> bool:
+    """Return True during the final five minutes of a regular session."""
+    local = now.astimezone(ZoneInfo("America/New_York"))
+    close = datetime.combine(local.date(), regular_close_et(local.date()), tzinfo=local.tzinfo)
+    return close - timedelta(minutes=5) <= local < close and is_us_equity_market_open(local)
+
+
 def is_us_equity_market_open(now: datetime | None = None) -> bool:
-    """Return True during regular NYSE/Nasdaq 9:30-16:00 ET sessions."""
-    try:
-        et_tz = ZoneInfo("America/New_York")
-        now_et = now.astimezone(et_tz) if now else datetime.now(et_tz)
-        if now_et.weekday() >= 5:
-            return False
-        if is_us_equity_holiday(now_et.date()):
-            return False
-        return dt_time(9, 30) <= now_et.time() < dt_time(16, 0)
-    except Exception:
-        return False
+    return bool(us_equity_session_status(now)["is_open"])
 
 
 def us_equity_session_status(now: datetime | None = None) -> dict[str, str | bool]:
@@ -131,7 +133,7 @@ def us_equity_session_status(now: datetime | None = None) -> dict[str, str | boo
         elif now_et.time() < dt_time(9, 30):
             reason = "pre-market"
             is_open = False
-        elif now_et.time() >= dt_time(16, 0):
+        elif now_et.time() >= regular_close_et(day):
             reason = "after-hours"
             is_open = False
         else:

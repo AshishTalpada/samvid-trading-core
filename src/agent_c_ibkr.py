@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 
 from config import USD_CAD_RATE
 from execution_audit import ExecutionAuditLog
+from market_calendar import in_closing_window, is_us_equity_market_open
 from risk_invariants import ORDER_THROTTLER, RiskInvariants
 from trading_state import TradingStateManager
 from vault import Vault
@@ -148,24 +149,11 @@ class IBKRConnection:
         return False
 
     def is_extended_hours(self) -> bool:
-        """Determines if current time is outside RTH (9:30 AM - 4:00 PM ET)."""
-        tz = pytz.timezone("US/Eastern")
-        now = datetime.now(tz)
-        if now.weekday() >= 5:
-            return True  # Weekend
-        market_open = now.replace(hour=9, minute=30, second=0, microsecond=0)
-        market_close = now.replace(hour=16, minute=0, second=0, microsecond=0)
-        return now < market_open or now > market_close
+        return not is_us_equity_market_open(datetime.now(pytz.timezone("US/Eastern")))
 
     def is_near_close(self) -> bool:
         """Sovereign Guard: Checks if market is within 5 minutes of close."""
-        tz = pytz.timezone("US/Eastern")
-        now = datetime.now(tz)
-        if now.weekday() >= 5:
-            return False  # Weekend is already handled by is_eth
-        market_close = now.replace(hour=16, minute=0, second=0, microsecond=0)
-        time_to_close = (market_close - now).total_seconds()
-        return 0 < time_to_close < 300  # 5 minute buffer
+        return in_closing_window(datetime.now(pytz.timezone("US/Eastern")))
 
     def validate_order_pre_flight(
         self,

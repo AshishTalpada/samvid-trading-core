@@ -14,7 +14,6 @@ import logging
 import os
 import time
 from datetime import datetime, timezone
-from datetime import time as dt_time
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -22,6 +21,7 @@ from brain_fsm import TradingState
 from brain_reconcile import _safe_entry_time
 from decision_ledger import LEDGER
 from exit_intelligence import ExitAction
+from market_calendar import in_closing_window
 from portfolio_analyzer import PORTFOLIO_ANALYZER
 from system_types import Position
 
@@ -193,9 +193,9 @@ class PositionMonitor:
         """Monitor active positions using 7-Level Exit Intelligence Engine."""
         self._sanitize_positions()  # Ensure memory is objects, not dicts
 
-        # END-OF-DAY FLATTEN: close all positions before 15:55 ET to avoid overnight risk.
+        # Follow the exchange closing window on both full and shortened sessions.
         now_et = datetime.now(ZoneInfo("America/New_York"))
-        if now_et.weekday() < 5 and dt_time(15, 55) <= now_et.time() < dt_time(16, 0):
+        if in_closing_window(now_et):
             if self.positions and not getattr(self, "_eod_flatten_done", False):
                 logger.warning(
                     f"EOD FLATTEN: market close approaching at {now_et.time()}. "
