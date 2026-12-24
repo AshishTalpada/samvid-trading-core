@@ -2418,7 +2418,9 @@ class TradingSystem:
             logger.info("\n[9/10] Validating Native SLM Readiness...")
             if self.native_slm is not None:
                 if self.native_slm.is_available:
-                    if hasattr(self.native_slm, "warmup"):
+                    if not self._is_us_equity_market_open() and os.getenv("SOVEREIGN_REQUIRE_NATIVE_SLM") != "1":
+                        logger.info("Market closed. Deferring SLM worker allocation until first use.")
+                    elif hasattr(self.native_slm, "warmup"):
                         await self.native_slm.warmup()
                     slm_mode = getattr(self.native_slm, "mode", "native")
                     slm_detail = getattr(self.native_slm, "status_detail", slm_mode)
