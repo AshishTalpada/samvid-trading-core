@@ -1371,6 +1371,23 @@ class LiveLearningEngine:
                 )
                 conn.execute("ALTER TABLE agent_d_trades ADD COLUMN trade_id TEXT;")
 
+            if "exit_recorded_at" not in columns:
+                conn.execute("ALTER TABLE agent_d_trades ADD COLUMN exit_recorded_at TEXT")
+            # Legacy rows have NULL timestamps and remain untouched.
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_learning_legacy_identity "
+                "ON agent_d_trades(trim(trade_id)) WHERE exit_recorded_at IS NULL"
+            )
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_learning_exit_identity "
+                "ON agent_d_trades(trade_id, symbol, exit_recorded_at) "
+                "WHERE exit_recorded_at IS NOT NULL"
+            )
+            conn.execute(
+                "CREATE TABLE IF NOT EXISTS learning_invalid_records ("
+                "reason TEXT NOT NULL, trade_id TEXT, symbol TEXT, outcome TEXT, pnl TEXT, "
+                "recorded_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+            )
             conn.commit()
         except Exception as e:
             _lld_logger.warning(f"LiveLearningEngine: cannot ensure table: {e}")
@@ -1386,11 +1403,36 @@ class LiveLearningEngine:
             conn.row_factory = _sqlite3.Row
 
             # 1. Get totals via SQL to avoid loading 1,000,000 rows into RAM
+            # Older rows lack event timestamps; accept only unambiguous legacy IDs.
+            conn.execute(
+                """CREATE TEMP VIEW validated_learning_history AS
+                SELECT * FROM agent_d_trades
+                WHERE upper(trim(trade_id)) NOT IN ('','UNKNOWN','NONE','NULL','N/A')
+                AND (exit_recorded_at IS NOT NULL OR trim(trade_id) IN (
+                    SELECT trim(trade_id) FROM agent_d_trades
+                    GROUP BY trim(trade_id) HAVING count(*)=1
+                ))
+                AND trim(symbol) <> ''
+                AND typeof(pnl) IN ('integer','real')
+                AND abs(pnl) <= 1.7976931348623157e308
+                AND typeof(r_multiple) IN ('integer','real')
+                AND abs(r_multiple) <= 1.7976931348623157e308
+                AND ((outcome='WIN' AND pnl>0) OR (outcome='LOSS' AND pnl<0))"""
+            )
             row = conn.execute(
-                "SELECT COUNT(*), SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END) FROM agent_d_trades"
+                "SELECT COUNT(*), SUM(CASE WHEN outcome='WIN' THEN 1 ELSE 0 END) "
+                "FROM validated_learning_history"
             ).fetchone()
             self._n_trades = self._coerce_sql_count(row[0]) if row else 0
             self._n_wins = self._coerce_sql_count(row[1]) if row else 0
+            total = self._coerce_sql_count(conn.execute("SELECT COUNT(*) FROM agent_d_trades").fetchone()[0])
+            if total > self._n_trades:
+                _lld_logger.warning(
+                    "Learning history accepted %d of %d rows. Excluded %d for missing or "
+                    "ambiguous identity, invalid symbol, or inconsistent outcome metrics. "
+                    "Original rows retained.",
+                    self._n_trades, total, total - self._n_trades,
+                )
 
             # 2. Rebuild Matrix via streaming SQL aggregation
             if self._n_trades >= ConditionalExpectancyMatrix.MIN_TRADES:
@@ -1400,7 +1442,7 @@ class LiveLearningEngine:
 
                 # Fetch only required columns for matrix build
                 cursor = conn.execute(
-                    "SELECT pattern, regime, session, outcome, r_multiple FROM agent_d_trades"
+                    "SELECT pattern, regime, session, outcome, r_multiple FROM validated_learning_history"
                 )
 
                 # Use a generator to build matrix without a full list copy
@@ -1425,7 +1467,7 @@ class LiveLearningEngine:
 
             # 3. Load only the most RECENT trades for trend tracking
             rows = conn.execute(
-                "SELECT * FROM agent_d_trades ORDER BY id DESC LIMIT 200"
+                "SELECT * FROM validated_learning_history ORDER BY id DESC LIMIT 200"
             ).fetchall()
             if not isinstance(rows, (list, tuple)):
                 rows = []
@@ -1448,14 +1490,14 @@ class LiveLearningEngine:
             if conn is not None:
                 conn.close()
 
-    def _persist_trade(self, trade: dict) -> None:
+    def _persist_trade(self, trade: dict) -> bool:
         """Persist a single trade to SQLite (legacy)."""
-        self.persist_batch([trade])
+        return self.persist_batch([trade]) == 1
 
-    def persist_batch(self, trades: list[dict]) -> None:
+    def persist_batch(self, trades: list[dict]) -> int:
         """Persist a batch of trades to SQLite with high-performance settings."""
         if not trades:
-            return
+            return 0
 
         for attempt in range(1, 4):
             conn = None
@@ -1464,27 +1506,57 @@ class LiveLearningEngine:
                 # High-performance PRAGMAs for massive data ingestion
                 conn.execute("PRAGMA synchronous = NORMAL")
 
-                conn.executemany(
-                    """INSERT INTO agent_d_trades
-                       (trade_id, symbol, pattern, outcome, r_multiple, pnl, regime, session, hold_hours)
-                       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-                    [
-                        (
-                            t.get("trade_id", t.get("id", "UNKNOWN")),
-                            t.get("symbol", ""),
-                            t.get("pattern", "UNKNOWN"),
-                            t.get("outcome", "LOSS"),
-                            float(t.get("r_multiple", 0.0)),
-                            float(t.get("pnl", 0.0)),
-                            t.get("regime", "UNKNOWN"),
-                            t.get("session", "RTH"),
-                            float(t.get("hold_hours", 0.0)),
+                inserted = 0
+                for t in trades:
+                    identity = str(t.get("trade_id") or t.get("id") or "").strip()
+                    symbol = str(t.get("symbol") or "").strip().upper()
+                    label = str(t.get("outcome") or "").strip().upper()
+                    stamp = str(t.get("exit_recorded_at") or "").strip()
+                    try:
+                        pnl = float(t.get("pnl"))
+                        multiple = float(t.get("r_multiple", 0.0))
+                        hours = float(t.get("hold_hours", 0.0))
+                    except (ValueError, TypeError, OverflowError):
+                        pnl = multiple = hours = math.nan
+                    reason = None
+                    if identity.upper() in {"", "UNKNOWN", "NONE", "NULL", "N/A"} or not symbol:
+                        reason = "missing identity"
+                    elif isinstance(t.get("pnl"), bool) or not all(
+                        math.isfinite(v) for v in (pnl, multiple, hours)
+                    ):
+                        reason = "missing or invalid numeric data"
+                    elif pnl == 0:
+                        reason = "zero P&L, not a win or loss"
+                    elif label != ("WIN" if pnl > 0 else "LOSS"):
+                        reason = "missing or inconsistent outcome"
+                    if reason is None:
+                        if conn.execute(
+                            "SELECT 1 FROM agent_d_trades WHERE exit_recorded_at IS NULL "
+                            "AND trim(trade_id)=? LIMIT 1", (identity,)
+                        ).fetchone():
+                            reason = "ambiguous legacy identity"
+                    if reason is None:
+                        result = conn.execute(
+                            """INSERT INTO agent_d_trades
+                            (trade_id,symbol,pattern,outcome,r_multiple,pnl,regime,session,
+                             hold_hours,exit_recorded_at) VALUES (?,?,?,?,?,?,?,?,?,?)
+                            ON CONFLICT(trade_id,symbol,exit_recorded_at)
+                            WHERE exit_recorded_at IS NOT NULL DO NOTHING""",
+                            (identity, symbol, t.get("pattern"), label, multiple, pnl,
+                             t.get("regime"), t.get("session", "RTH"), hours, stamp),
                         )
-                        for t in trades
-                    ],
-                )
+                        if result.rowcount:
+                            inserted += 1
+                            continue
+                        reason = "repeated exit identity"
+                    conn.execute(
+                        "INSERT INTO learning_invalid_records(reason,trade_id,symbol,outcome,pnl) "
+                        "VALUES (?,?,?,?,?)",
+                        (reason, identity, symbol, label, str(t["pnl"]) if t.get("pnl") is not None else None),
+                    )
+                    _lld_logger.warning("Learning record excluded: %s", reason)
                 conn.commit()
-                return
+                return inserted
             except _sqlite3.OperationalError as e:
                 message = str(e).lower()
                 if "no column named trade_id" in message:
@@ -1500,15 +1572,16 @@ class LiveLearningEngine:
                     time.sleep(0.05 * attempt)
                     continue
                 _lld_logger.warning(f"LiveLearningEngine: batch persist failed: {e}")
-                return
+                return 0
             except Exception as e:
                 _lld_logger.warning(f"LiveLearningEngine: batch persist failed: {e}")
-                return
+                return 0
             finally:
                 if conn is not None:
                     conn.close()
 
         _lld_logger.warning("LiveLearningEngine: batch persist failed after repeated retries")
+        return 0
 
     def _persist_market_observation(self, observation: dict[str, Any]) -> None:
         conn = None
@@ -1802,16 +1875,22 @@ class LiveLearningEngine:
         Handle a "trade.exit" bus event.
         Updates the matrix and publishes calibration.update.
         """
-        # Normalise the payload into a trade dict
+        try:
+            amount = float(payload.get("pnl"))
+        except (TypeError, ValueError, OverflowError):
+            amount = math.nan
+        inferred = "WIN" if amount > 0 else "LOSS" if amount < 0 else None
         trade = {
+            "trade_id": payload.get("trade_id") or payload.get("id"),
+            "exit_recorded_at": payload.get("exit_recorded_at"),
             "symbol": payload.get("symbol", ""),
             "pattern": payload.get("pattern", "UNKNOWN"),
-            "outcome": "WIN" if float(payload.get("pnl", 0)) > 0 else "LOSS",
-            "r_multiple": float(payload.get("r_multiple", 0.0)),
-            "pnl": float(payload.get("pnl", 0.0)),
+            "outcome": payload.get("outcome", inferred),
+            "r_multiple": payload.get("r_multiple", 0.0),
+            "pnl": payload.get("pnl"),
             "regime": payload.get("regime", "UNKNOWN"),
             "session": payload.get("session", "RTH"),
-            "hold_hours": float(payload.get("hold_hours", 0.0)),
+            "hold_hours": payload.get("hold_hours", 0.0),
         }
 
         # Validate: skip garbage/orphan patterns so the learning matrix stays clean.
@@ -1823,7 +1902,10 @@ class LiveLearningEngine:
             return
 
         # Persist first (safety)
-        await _asyncio.to_thread(self._persist_trade, trade)
+        if not await _asyncio.to_thread(self._persist_trade, trade):
+            return
+        trade.update(pnl=amount, outcome=inferred, r_multiple=float(trade["r_multiple"]),
+                     hold_hours=float(trade["hold_hours"]))
 
         # Append to in-memory buffer and update counters
         self._recent_trades.append(trade)

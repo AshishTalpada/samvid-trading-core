@@ -20,6 +20,30 @@ def test_live_learning_engine_treats_mock_history_as_empty(monkeypatch):
     assert list(engine._recent_trades) == []
 
 
+def test_legacy_identity_migration_preserves_only_unambiguous_history(tmp_path):
+    path = str(tmp_path / "legacy.db")
+    with sqlite3.connect(path) as db:
+        db.execute(
+            "CREATE TABLE agent_d_trades(id INTEGER PRIMARY KEY, trade_id TEXT, "
+            "symbol TEXT, outcome TEXT, pnl REAL, r_multiple REAL)"
+        )
+        db.executemany(
+            "INSERT INTO agent_d_trades(trade_id,symbol,outcome,pnl,r_multiple) "
+            "VALUES (?, 'ABC', 'WIN', 1, 1)",
+            [("valid",), ("dup",), (" dup ",), ("UNKNOWN",)],
+        )
+        original = db.execute("SELECT * FROM agent_d_trades ORDER BY id").fetchall()
+    engine = LiveLearningEngine(db_path=path)
+    assert engine._n_trades == 1
+    assert engine.persist_batch([dict(trade_id="valid", symbol="ABC", outcome="WIN", pnl=1)]) == 0
+    assert LiveLearningEngine(db_path=path)._n_trades == 1
+    with sqlite3.connect(path) as db:
+        assert db.execute("PRAGMA integrity_check").fetchall() == [("ok",)]
+        assert db.execute(
+            "SELECT id,trade_id,symbol,outcome,pnl,r_multiple FROM agent_d_trades ORDER BY id"
+        ).fetchall() == original
+
+
 @pytest.mark.asyncio
 async def test_live_learning_engine_updates_alpha_watchdog_on_exit(tmp_path):
     bus = MagicMock()
@@ -28,6 +52,7 @@ async def test_live_learning_engine_updates_alpha_watchdog_on_exit(tmp_path):
 
     await engine._handle_trade_exit(
         {
+            "trade_id": "fixture-1",
             "symbol": "SPY",
             "pattern": "opening_range_breakout",
             "pnl": 25.0,
@@ -40,6 +65,43 @@ async def test_live_learning_engine_updates_alpha_watchdog_on_exit(tmp_path):
     strategy_id = "opening_range_breakout|TRENDING|RTH"
     assert engine._latest_alpha_health[strategy_id]["status"] == "WARMING_UP"
     assert engine._latest_alpha_health[strategy_id]["strategy_id"] == strategy_id
+
+
+@pytest.mark.asyncio
+async def test_exit_integrity_survives_restart(tmp_path):
+    path = str(tmp_path / "history.db")
+    engine = LiveLearningEngine(db_path=path)
+    event = dict(trade_id="fixture", symbol="ABC", pattern="example", pnl=1, r_multiple=1)
+    for stamp in ("first", "first", "second"):
+        await engine._handle_trade_exit(dict(event, exit_recorded_at=stamp))
+    for change in (
+        {"pnl": None},
+        {"pnl": 0},
+        {"pnl": float("nan")},
+        {"trade_id": None},
+        {"outcome": "LOSS"},
+    ):
+        await engine._handle_trade_exit(event | change)
+    assert engine._n_trades == engine._n_wins == 2
+    with sqlite3.connect(path) as db:
+        assert db.execute("SELECT count(*) FROM learning_invalid_records").fetchone() == (6,)
+        db.execute("INSERT INTO agent_d_trades(outcome,pnl) VALUES ('LOSS',0)")
+    restored = LiveLearningEngine(db_path=path)
+    assert restored._n_trades == restored._n_wins == 2
+    assert [row["trade_id"] for row in restored._recent_trades] == ["fixture", "fixture"]
+
+
+@pytest.mark.asyncio
+async def test_failed_write_does_not_advance_memory(tmp_path, monkeypatch):
+    engine = LiveLearningEngine(db_path=str(tmp_path / "history.db"))
+    monkeypatch.setattr(
+        engine, "_connect", MagicMock(side_effect=sqlite3.OperationalError("offline"))
+    )
+    await engine._handle_trade_exit(
+        dict(trade_id="fixture", symbol="ABC", pattern="example", pnl=1)
+    )
+    assert engine._n_trades == 0
+    assert not engine._recent_trades
 
 
 def test_live_learning_engine_can_hydrate_alpha_health_silently(tmp_path):

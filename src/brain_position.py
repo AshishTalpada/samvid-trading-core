@@ -1051,6 +1051,8 @@ class PositionMonitor:
                 await self.bus.publish(
                     "trade.exit",
                     {
+                        "trade_id": getattr(pos, "trade_id", None),
+                        "exit_recorded_at": str(now),
                         "symbol": pos.symbol,
                         "pnl": realized_net_pnl,
                         "exit_type": exit_type,
