@@ -110,6 +110,7 @@ class DataPipeline:
 
         # Explicit type-safety cast for Vault-retrieved keys
         self.finnhub_key = str(finnhub_key) if finnhub_key else ""
+        self._yahoo_news_retry_at = 0.0
         self.is_running = False
         self.last_vix: float | None = None
         self._last_reality_check: dict[str, float] = {}  # symbol -> timestamp (time.monotonic)
@@ -822,8 +823,9 @@ class DataPipeline:
 
         # 3. Try yfinance (Fallback/Secondary)
         try:
-            ticker = await asyncio.to_thread(yf.Ticker, symbol)
-            yf_news = await asyncio.to_thread(lambda: ticker.news)
+            yf_news = []
+            if time.monotonic() >= self._yahoo_news_retry_at:
+                yf_news = await asyncio.to_thread(lambda: yf.Ticker(symbol).news)
 
             if yf_news:
                 for article in yf_news[:5]:
@@ -854,7 +856,13 @@ class DataPipeline:
                     )
                 news_log(f"YFinance fetched {len(yf_news[:5])} news items for {symbol}")
         except Exception as e:
-            logger.error(f"YFinance news fetch failed for {symbol}: {e}")
+            if "YAHOO! FINANCE IS CURRENTLY DOWN" in str(e).upper():
+                now = time.monotonic()
+                if now >= self._yahoo_news_retry_at:
+                    self._yahoo_news_retry_at = now + 300
+                    logger.warning("Yahoo Finance reported an outage. Pausing Yahoo news for 5 minutes.")
+            else:
+                logger.error(f"YFinance news fetch failed for {symbol}: {e}")
 
         combined_news = combined_news[:10]
 
@@ -909,7 +917,7 @@ class DataPipeline:
                 news_log(f" NEWS [{symbol}] from {item['source']}: {item['headline']}")
         else:
             news_log(
-                f" NEWS: No fresh headlines for {symbol} after polling Finnhub, OpenBB, and YFinance."
+                f" NEWS: No fresh headlines for {symbol} from available providers."
             )
 
         return combined_news

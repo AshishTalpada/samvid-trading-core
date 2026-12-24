@@ -29,6 +29,34 @@ def pipeline_with_db():
         yield pipeline
 
 
+@pytest.mark.asyncio
+async def test_yahoo_outage_preserves_other_news_and_retries(pipeline_with_db, monkeypatch):
+    import data_pipeline
+
+    pipeline = pipeline_with_db
+    pipeline.finnhub_key = ""
+    pipeline.bus = None
+    calls = []
+
+    async def other_news(symbol, limit):
+        return [{"headline": f"Update for {symbol}", "source": "Other"}]
+
+    def ticker(symbol):
+        calls.append(symbol)
+        if len(calls) == 1:
+            raise RuntimeError("*** YAHOO! FINANCE IS CURRENTLY DOWN! ***")
+        return SimpleNamespace(news=[{"title": "Recovery"}])
+
+    pipeline.openbb = SimpleNamespace(is_available=True, fetch_news=other_news)
+    monkeypatch.setattr(data_pipeline.yf, "Ticker", ticker)
+    await pipeline.fetch_news("SPY")
+    assert (await pipeline.fetch_news("QQQ"))[0]["headline"] == "Update for QQQ"
+    assert calls == ["SPY"]
+    pipeline._yahoo_news_retry_at = time.monotonic() - 1
+    assert (await pipeline.fetch_news("DIA"))[-1]["headline"] == "Recovery"
+    assert calls == ["SPY", "DIA"]
+
+
 def test_init_database_creates_tables(pipeline_with_db) -> None:
     """_init_database should create the ohlcv table."""
     conn = sqlite3.connect(pipeline_with_db.db_path)
