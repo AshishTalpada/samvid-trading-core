@@ -8,7 +8,7 @@ import httpx
 OLLAMA_URL = "http://localhost:11434/api/generate"
 MODEL_NAME = "qwen2.5-gpu"
 
-print("💀💀💀 SOVEREIGN AI: INITIATING LOCAL LLM AGENT DISTILLATION 💀💀💀")
+print("Starting local training")
 print(f"▶ Target Model: Local {MODEL_NAME}")
 print("▶ Objective: Forcing local LLM to absorb 11M Fingerprints.")
 

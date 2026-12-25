@@ -27,7 +27,7 @@ class CoolingThrottler:
         temp = self.get_gpu_temp()
         if temp > self.temp_threshold:
             logger.warning(
-                f"GPU Temp {temp}C exceeds {self.temp_threshold}C! Throttling AI context depth."
+                f"GPU Temp {temp}C exceeds {self.temp_threshold}C! Throttling model context depth."
             )
             # Halve the depth to reduce thermal load and prevent VRAM crash
             return max(1, current_depth // 2)

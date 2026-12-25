@@ -1672,7 +1672,7 @@ class TradingCoordinator:
                             "EXECUTION_PHANTOM: System verified operational. Standing down (Probe Mode)."
                         )
                     logger.info(
-                        f"Coordinator [{proposal_id}]  PHANTOM PROBE SUCCESS: System wiring is 100% OPERATIONAL."
+                        f"Coordinator [{proposal_id}]  PHANTOM PROBE SUCCESS: Proposal reached the execution check. No order submitted."
                     )
                     return True
 

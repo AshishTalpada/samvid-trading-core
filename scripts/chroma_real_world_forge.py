@@ -5,7 +5,7 @@ import chromadb
 from chromadb.config import Settings
 from tqdm import tqdm
 
-print("💀💀💀 SOVEREIGN AI: INITIATING REAL-WORLD VECTOR FORGE 💀💀💀")
+print("Indexing historical data")
 print("▶ Objective: Vectorize the 1,000,000 highest-fidelity, real-world historical anomalies.")
 print("▶ Source: sovereign_intelligence_75y.db -> Target: ChromaDB")
 

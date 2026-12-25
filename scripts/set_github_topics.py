@@ -20,7 +20,7 @@ TOPICS = [
     "metatrader5",
     "quantitative-finance",
     "python-trading",
-    "ai-agents",
+    "paper-trading",
     "multi-agent-system",
     "fastapi",
     "rust",
@@ -30,7 +30,7 @@ TOPICS = [
     "stock-trading",
     "forex-trading",
     "questdb",
-    "machine-learning",
+    "broker-integration",
     "trading-system",
     "open-source-finance",
 ]

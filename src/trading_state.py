@@ -133,7 +133,7 @@ class TradingStateManager:
         Automatically escalate state based on daily P&L.
 
         - At 75% of daily limit → REDUCING
-        - At 100% of daily limit → HALTED
+        - At the daily limit → HALTED
         """
         ratio = daily_loss_pct / max(limit_pct, 1e-10)
 
@@ -148,7 +148,7 @@ class TradingStateManager:
         Automatically escalate state based on portfolio drawdown.
 
         - At 80% of max drawdown → REDUCING
-        - At 100% of max drawdown → HALTED
+        - At maximum drawdown → HALTED
         """
         ratio = current_dd_pct / max(max_dd_pct, 1e-10)
 

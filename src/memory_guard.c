@@ -3,7 +3,7 @@
 
 /**
  * Encrypted Memory Guard (AMD SME/SEV Integration wrapper)
- * Protects the AI agent weights from being read by a malicious 
+ * Protects model weights from being read by a malicious
  * hypervisor or memory-dumping attack.
  */
 

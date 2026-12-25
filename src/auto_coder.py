@@ -44,7 +44,7 @@ _BLOCKED_CALLS = {"__import__", "eval", "exec", "open", "compile", "input", "glo
 
 class AutoCoder:
     """
-    AI self-coding engine. Validates, scores, and applies runtime code patches.
+    Validates, scores, and applies runtime code patches.
     In production: integrates with GitHub API to auto-open PRs for agent improvements.
     """
 

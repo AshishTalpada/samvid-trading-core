@@ -6,7 +6,7 @@ logger = logging.getLogger(__name__)
 
 class ExplainabilityEngine:
     """
-    SHAP-inspired Explainable AI engine.
+    Feature attribution based on SHAP.
     Attributes trade decisions back to specific input features using
     Shapley value approximation via sampling-based marginal contribution.
     """

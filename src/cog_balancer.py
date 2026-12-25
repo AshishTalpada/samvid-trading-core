@@ -9,7 +9,7 @@ class CognitiveLoadBalancer:
     """
     Balances cognitive workload across reasoning agents to prevent bottlenecks.
     Tracks per-agent response latency and re-routes overflow to faster agents.
-    Inspired by NUMA-aware memory allocation for AI inference.
+    Inspired by NUMA-aware memory allocation for inference.
     """
 
     def __init__(self):

@@ -2,11 +2,11 @@
 # UNIFIED TRADING SYSTEM v1.0-beta — REQUIREMENTS (STABILIZED)
 # ═══════════════════════════════════════════════════════════════════
 
-# ── Multi-AI Orchestration ──────────────────────────────────────────
+# ── Workflow tools ──────────────────────────────────────────
 crewai>=0.80.0
 crewai-tools>=0.14.0
 
-# ── AI Providers ────────────────────────────────────────────────────
+# ── Provider clients ────────────────────────────────────────────────────
 anthropic>=0.40.0
 openai>=1.50.0
 google-genai>=1.0.0

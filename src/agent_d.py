@@ -87,7 +87,7 @@ class LiveRecursiveEvolution:
             idx = -(i + 1)
             data = list(patterns[idx])
 
-            # Recency Decay: 100% impact for current trade, 50% for 50th trade back
+            # Recency Decay: full weight for current trade, 50% for 50th trade back
             recency_decay = 1.0 / (1.0 + (i / 50.0))
             current_multiplier = 1.0 + (alpha * outcome * recency_decay)
 
@@ -693,7 +693,7 @@ class PartialExitRules:
     These start as theoretical values and get calibrated after 30+ trades.
     F9 rules per pattern:
     - BullFlag:       +1R->BE, +1.5R->50% out, +2R->75%, target->all
-    - HeadShoulders:  +1R->BE, target->100% (trend trade, let it run)
+    - HeadShoulders:  +1R->BE, exit remaining size at target (trend trade, let it run)
     - FallingWedge:   +1R->BE, +1.5R->50%, +2.5R->all
     - OversoldBounce: +0.5R->25%, RSI_40->50%, RSI_50->all
     - SectorSympathy: +1R->50%, +1.5R->all (quick trade)
@@ -747,7 +747,7 @@ class PartialExitRules:
         ]
 
     def _head_shoulders_exits(self, entry: float, r: float, m: float) -> list[ExitLevel]:
-        """H&S: +1R->BE, target->100% (trend trade, let it run)."""
+        """H&S: +1R->BE, exit remaining size at target (trend trade, let it run)."""
         return [
             ExitLevel(entry + m * r, 0.0, "Move stop to breakeven (+1R)"),
             ExitLevel(entry + m * 4.0 * r, 1.0, "All out at target (+4R, trend trade)"),
@@ -1964,7 +1964,7 @@ class LiveLearningEngine:
         if not is_dirty and (n % 10 == 0 or n < 10):
             await self._publish_calibration()
 
-        # Persist dynamic priors after EVERY trade to ensure 100% learning durability.
+        # Persist dynamic priors after EVERY trade to limit data loss on restart.
         # This prevents 'Amnesia' if the system crashes between the 50-trade cycles.
         if self._matrix.activated and not is_dirty:
             await _asyncio.to_thread(self._matrix.save_priors)

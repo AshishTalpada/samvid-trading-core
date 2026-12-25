@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 class DSPyPromptOptimizer:
     """
     Uses DSPy-inspired loops to automatically optimize the instructions given
-    to the AI agents. Tests different phrasing on historical data to find
+    to the agents. Tests different phrasing on historical data to find
     the exact words that produce the highest Sharpe ratio.
     """
 

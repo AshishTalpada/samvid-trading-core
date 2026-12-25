@@ -62,7 +62,7 @@ class InvariantBounds:
 class RiskInvariants:
     """
     Ensures that critical risk constants haven't been tampered with
-    by an AI agent or a bug.
+    by an agent or a bug.
     """
 
     # Hardcoded Sanctity Bounds

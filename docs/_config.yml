@@ -1,6 +1,6 @@
 # Jekyll configuration for GitHub Pages SEO
 title: "Samvid Trading Core"
-description: "Open-source, experimental AI multi-agent algorithmic trading system for Interactive Brokers & MetaTrader 5 with consensus-based execution, risk management, and real-time market data pipelines."
+description: "Trading research and paper execution for Interactive Brokers and MetaTrader 5, with market data, risk checks and position reconciliation."
 url: "https://ashishtalpada.github.io"
 baseurl: "/samvid-trading-core"
 author:
@@ -24,9 +24,8 @@ image: "/docs/images/social_preview.png"
 
 # Navigation
 header_pages:
-  - docs/index.md
-  - docs/architecture.md
-  - docs/ops_guide.md
+  - index.md
+  - ops_guide.md
 
 # Exclude from processing
 exclude:

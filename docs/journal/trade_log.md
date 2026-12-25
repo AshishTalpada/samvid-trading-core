@@ -1,3 +1,3 @@
 # Wisdom Journal
 ## Daily Audit
-- Tracked AI reasoning and "Chat" with previous trade logs.
+- Compare each decision with its corresponding trade record.

@@ -10,7 +10,7 @@ os.environ["HF_HUB_DISABLE_SYMLINKS"] = "1"
 src/swarm_predictor.py - MiroFish Swarm Intelligence Client Adapter
 Connects to a running MiroFish instance (local or Docker) to obtain
 multi-agent swarm consensus predictions for market scenarios.
-MiroFish simulates thousands of AI agents with independent personalities
+MiroFish simulates thousands of agents with independent personalities
 and long-term memory to predict future trajectories from seed data.
 When MiroFish is unavailable the adapter returns a NEUTRAL signal so the
 trading system can continue operating without it.

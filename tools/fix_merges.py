@@ -97,7 +97,7 @@ def get_top_level_segments(code: str) -> list[tuple[str, str]]:
 def smart_merge(name: str, d_code: str, c_code: str) -> str:
     """
     Strategy:
-    1. Start with D-drive code (guaranteed institutional base).
+    1. Start with D-drive code (original base).
     2. Find top-level segments in C that are NOT in D.
     3. Append them cleanly at module level.
     """
@@ -207,7 +207,7 @@ for name in sorted(files_to_fix):
         else:
             print(f"  ✅ D-BASE     {name}")
     else:
-        # Fallback: just use D-drive code — it's guaranteed clean
+        # Fallback: just use D-drive code as the fallback
         fallback = d_code
         if is_parseable(fallback):
             write(c_path, fallback)

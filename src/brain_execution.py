@@ -53,7 +53,7 @@ class ExecutionMixin:
             return "SHIELDED"
 
         try:
-            # Live query — touches the broker directly to be 100% sure
+            # Query current broker positions before checking direction
             broker_positions = {
                 p.contract.symbol: p.position
                 for p in self.ibkr_client.positions()

@@ -13,7 +13,7 @@ except ImportError:
 class ThermalAwarenessEngine:
     """
     Monitors CPU and GPU thermal state to dynamically scale intelligence depth.
-    If GPU temp > 85°C, disables non-critical AI reasoning layers.
+    If GPU temp > 85°C, disables non-critical inference tasks.
     If CPU temp > 90°C, reduces quorum agent count to prevent thermal shutdown.
     """
 

@@ -27,7 +27,7 @@ class AudioJournal:
         if mistakes > 0:
             script += f"I detected {mistakes} psychological stress violations. We must review these to prevent reflexivity cascade. "
         else:
-            script += "Your discipline was flawless. The Sovereign architecture remains stable."
+            script += "No stress violations were recorded."
 
         logger.info("Narrating Daily Journal.")
         self.engine.say(script)

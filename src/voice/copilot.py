@@ -10,7 +10,7 @@ logger = logging.getLogger(__name__)
 
 class SovereignVoiceCopilot:
     """
-    Custom AI voice co-pilot acting as an active situational awareness interface.
+    Announces market events and risk alerts.
     Runs continuously in a background thread, speaking critical market events,
     risk limit breaches, and arbitrage opportunities directly to the user,
     bypassing the need for visual dashboard monitoring.

@@ -2755,7 +2755,7 @@ class TradingBrain(BrokerReconciler, HealthChecker, DataProvider, AccountingMixi
     # HELPER METHODS
 
     async def _run_phantom_probe(self) -> None:
-        """Sovereign Self-Test: Verify system wiring is 100% active."""
+        """Exercise the proposal path without submitting an order."""
         await asyncio.sleep(60)  # Initial grace period
         while self.is_running:
             try:

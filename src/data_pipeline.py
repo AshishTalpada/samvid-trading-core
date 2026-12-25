@@ -60,7 +60,7 @@ class DataPipeline:
                 "NVDA",
                 "META",
                 "TSLA",
-                # High Beta Semi / AI
+                # Semiconductors and technology
                 "AMD",
                 "AVGO",
                 "SMCI",

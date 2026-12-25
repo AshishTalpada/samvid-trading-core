@@ -56,7 +56,7 @@ async def simulate_flash_crash(bus: SharedIntelligenceBus) -> None:
 
 
 async def simulate_broker_outage() -> None:
-    """Test the Dead Letter Queue by simulating 100% order failure."""
+    """Test the Dead Letter Queue by rejecting every simulated order."""
     from resilience_layer import DEAD_LETTER_QUEUE
 
     logger.info("\n Simulating Broker Outage (Testing DLQ)...")

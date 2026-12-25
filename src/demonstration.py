@@ -90,7 +90,7 @@ async def run_demonstration():
         )
 
     await asyncio.sleep(1)
-    print(f"\n{Colors.BOLD}{Colors.YELLOW} CONSENSUS REACHED: 100% APPROVAL{Colors.END}")
+    print(f"\n{Colors.BOLD}{Colors.YELLOW} Simulated proposal approved{Colors.END}")
     print(f"{Colors.GREEN}ACTION: EXECUTING LIMIT ORDER FOR {target} @ MARKET...{Colors.END}")
 
     await asyncio.sleep(1.5)

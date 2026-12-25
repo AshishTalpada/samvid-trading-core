@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 class FeatureCreator:
     """
     Automatically synthesizes and evaluates new composite technical indicators.
-    AI discovers alpha by combining raw inputs (price, volume, volatility)
+    The feature builder searches for signals by combining raw inputs (price, volume, volatility)
     into non-linear combinations and testing their predictive power.
     """
 

@@ -7,8 +7,8 @@ logger = logging.getLogger(__name__)
 class MindMath:
     """
     Agent M: The Deterministic Mathematical Auditor.
-    ZERO AI. Uses pure geometry, ATR, and fixed logic to VETO hallucinations.
-    Ensures that every AI-proposed trade obeys the 'Geometry of Risk'.
+    Uses geometry, ATR and fixed validation rules.
+    Checks proposed entry, stop and target levels.
     """
 
     def __init__(self, bridge: Any) -> None:

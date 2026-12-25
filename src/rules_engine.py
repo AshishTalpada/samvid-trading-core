@@ -6,7 +6,7 @@ logger = logging.getLogger(__name__)
 
 class NeuroSymbolicRulesEngine:
     """
-    Hard logical constraint wrapper around the AI's probabilistic outputs.
+    Hard logical constraint wrapper around the model's probabilistic outputs.
     Rules are absolute and cannot be overridden by any confidence level.
     Uses forward-chaining inference over a rule set.
     """

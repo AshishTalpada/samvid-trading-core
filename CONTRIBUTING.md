@@ -1,6 +1,6 @@
 # Contributing to Samvid Trading Core
 
-Thank you for your interest in contributing to Samvid! This document provides guidelines and instructions for contributing to our institutional-grade trading platform.
+Thank you for your interest in contributing to Samvid! This document provides guidelines and instructions for contributing to the trading system.
 
 ## Code of Conduct
 

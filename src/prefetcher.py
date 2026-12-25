@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 class DataPrefetcher:
     """
-    Predictively pulls ticker data into RAM before the AI asks for it.
+    Predictively pulls ticker data into RAM before the scanner requests it.
     Uses a background thread to continuously refresh the most-watched symbols,
     so data is always in memory when the quorum cycle fires.
     """

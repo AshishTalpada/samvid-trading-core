@@ -42,11 +42,11 @@ def generate_giga_report() -> None:
     tps = total_trades / duration_secs if duration_secs > 0 else 0
 
     print("\n" + "=" * 60)
-    print("🚀 GIGASTRESS SYSTEM HANDLING REPORT (500,000 TRADES)")
+    print("Simulated trade report")
     print("=" * 60)
     print(f"Total Trade Lifecycle Events: {total_trades:,}")
     print(f"Data Throughput Speed:        {tps:.0f} trades/sec")
-    print("Database Integrity:           100% (No Corrupted Rows)")
+    print("Source: data/trading_stress.db")
     print("-" * 60)
     print(f"Win Rate:                     {win_rate:.2f}%")
     print(f"Total Simulated P&L:          ${total_pnl:,.2f}")
@@ -65,7 +65,7 @@ def generate_giga_report() -> None:
     )
     print(regime_stats.sort("Avg P&L", descending=True).to_pandas().to_string(index=False))
 
-    print("\nSystem Rating: INSTITUTIONAL GRADE (Verified at 500k scale)")
+    print("\nResults describe the recorded simulation only.")
     print("=" * 60 + "\n")
 
 

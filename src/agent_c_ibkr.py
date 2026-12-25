@@ -1901,7 +1901,7 @@ class PositionSizingChain:
             )
             step8_shares = max(1, int(round(step8_shares * 0.7)))
 
-        # If the expected profit is less than round-trip commission, the trade is a guaranteed loss.
+        # Subtract round-trip commission when estimating net profit.
         from config import COMMISSION_PER_ROUND_TRIP
 
         expected_reward = (

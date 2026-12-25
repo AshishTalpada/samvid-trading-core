@@ -36,7 +36,7 @@ class TaxBot:
     After-Tax Return Calculator.
     Converts gross trading PnL into net after-tax returns.
     Applies FIFO lot matching and jurisdiction-specific tax rates.
-    Prevents the AI from chasing trades with high gross returns but poor net returns.
+    Compares gross and estimated net returns.
     """
 
     def __init__(self, jurisdiction: str = "us") -> None:

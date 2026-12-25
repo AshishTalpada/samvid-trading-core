@@ -86,7 +86,7 @@ class ImpactSimulator:
 
         # 4. Expected Total Slippage Cost
         # Assuming execution happens linearly, average fill price suffers ~50% of the permanent impact
-        # and 100% of the temporary impact.
+        # and the full temporary impact.
         avg_price_degradation_pct = temp_impact_pct + (0.5 * perm_impact_pct)
         slippage_dollars = order_size_shares * current_price * avg_price_degradation_pct
 

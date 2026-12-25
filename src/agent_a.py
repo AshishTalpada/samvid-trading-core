@@ -284,7 +284,7 @@ class PatternResult:
 
     name: str
     category: str  # HFT, SCALP, SWING, HOLD
-    confidence: float  # 0-100%
+    confidence: float  # percentage scale
     entry: float
     stop: float
     target: float

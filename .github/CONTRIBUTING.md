@@ -7,7 +7,7 @@ Thank you for your interest in contributing to Samvid Trading Core! To maintain 
 1. **No Direct Pushes to `main`**: All features, bug fixes, and modifications must be developed on separate branches and merged via Pull Requests (PRs).
 2. **Branch Protection Rules**:
    - The `main` branch is protected.
-   - Requires at least one approving review from a code owner (defined in [CODEOWNERS](file:///c:/Users/talpa/Desktop/System_Beta/TradingSystem/.github/CODEOWNERS)) before merge.
+   - Requires at least one approving review from a code owner (defined in [CODEOWNERS](CODEOWNERS)) before merge.
    - Requires all automated status checks to pass before merging.
 3. **Commit Granularity**: Commit and push changes incrementally, isolating logical modifications to separate, clean commits.
 

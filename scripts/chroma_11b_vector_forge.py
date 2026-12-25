@@ -6,7 +6,7 @@ import numpy as np
 from chromadb.config import Settings
 from tqdm import tqdm
 
-print("💀💀💀 SOVEREIGN AI: INITIATING 11-BILLION VECTOR FORGE 💀💀💀")
+print("Starting vector generation")
 print("▶ Objective: Expanding Subconscious Database to 11,000,000,000 Micro-Structural Embeddings")
 print("▶ Target: ChromaDB (Local Deep Memory)")
 

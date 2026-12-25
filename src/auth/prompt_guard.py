@@ -20,8 +20,8 @@ class PromptGuard:
     """
     Adversarial prompt injection shield.
     Validates all external inputs (news, Telegram commands, user prompts)
-    before passing them to the SLM to prevent jailbreaks that could cause
-    the AI to recommend catastrophic trades.
+    before passing them to the SLM to reduce the risk of
+    unsafe trade recommendations.
     """
 
     def __init__(self):

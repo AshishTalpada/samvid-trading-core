@@ -79,7 +79,7 @@ Closes #
 ---
 
 **Reviewers**: Please ensure:
-1. Code follows institutional-grade standards
+1. Code follows the project style and passes lint checks
 2. Trading logic is mathematically sound
 3. Risk management is properly implemented
 4. Performance meets latency requirements

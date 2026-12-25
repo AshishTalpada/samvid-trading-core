@@ -35,7 +35,7 @@ class SyntheticMarket:
             "symbol": symbol,
             "pattern": PatternResult(
                 name="STRESS_PATTERN",
-                confidence=random.uniform(85, 95),  # High confidence to ensure 100% acceptance
+                confidence=random.uniform(85, 95),  # High confidence for this simulated input
                 entry=entry,
                 stop=entry * 0.99,
                 target=entry * 1.05,

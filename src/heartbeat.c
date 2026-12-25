@@ -17,7 +17,7 @@
 
 /**
  * Sovereign Heartbeat & Watchdog Controller
- * Monitors the system "Brain" process. If the AI agent hangs for more
+ * Monitors the system "Brain" process. If the process hangs for more
  * than 5 seconds, the hardware watchdog will force a cold reboot of 
  * the industrial node to prevent market exposure during a freeze.
  */

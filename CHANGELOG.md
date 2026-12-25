@@ -12,7 +12,7 @@ All notable changes to the **Samvid Trading Core** will be documented in this fi
 
 ### Fixed
 - **Mathematical Validation**: Corrected time-scaling bug in Monte Carlo outcome simulations, restoring dynamic and accurate `Stat-Prob` calculations.
-- **State Reliability**: Integrated custom neutral safety filters to eliminate false-positive `Abhava`/`Viyoga` freezes.
+- **State Reliability**: Integrated custom neutral safety filters to reduce false-positive `Abhava`/`Viyoga` freezes.
 - **Robust Daemon Process**: Fixed Windows process locks (`WinError 5`), closed blank cmd popups, and added a 90s watchdog boot grace period.
 - **Idempotent Shutdown**: Ensured single-signal graceful exit sequences to prevent double-signals and SQLite WAL database corruption.
 - **Task & Session Integrity**: Addressed timezone-naive datetime conflicts, fixed resource/task leaks in embedding and trade loops, and hardened database position flat states.
@@ -28,7 +28,7 @@ All notable changes to the **Samvid Trading Core** will be documented in this fi
 - Resolved numpy JSON serialization bug and `native_slm` setter no-op.
 - System-wide JSON sanitization and neural sandbox hardening.
 - Restored `self.model_path` assignment for sandbox dispatcher.
-- Added missing imports to SLM and sanitized boolean in Ultrathink for perfect JSON quorum.
+- Added missing imports to SLM and sanitized boolean in Ultrathink for JSON vote parsing.
 
 ### Style
 - Removed overly verbose banner comments across the project.
@@ -37,7 +37,7 @@ All notable changes to the **Samvid Trading Core** will be documented in this fi
 ### Added
 - Official **Samvid v1.0-beta** release.
 - **Visual Demonstration Suite**: Added `src/demonstration.py` for live terminal simulation.
-- **HFT Hardening**: Optimized background task cancellation to ensure 100% clean shutdown.
+- **HFT Hardening**: Updated task cancellation during shutdown.
 - **Resilient Embedding Fallback**: Implemented native Python hashing fallback for environments with missing `mmh3` binaries.
 
 ### Fixed

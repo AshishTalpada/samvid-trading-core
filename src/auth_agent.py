@@ -7,7 +7,7 @@ logger = logging.getLogger(__name__)
 
 class DeepFakeAuthAgent:
     """
-    Detects AI-generated synthetic media (deepfakes) in financial news streams.
+    Detects synthetic media (deepfakes) in financial news streams.
     Strategy: checks for metadata anomalies, fingerprinting artefacts, and
     cross-validates headline claims against SEC EDGAR in real time.
     """

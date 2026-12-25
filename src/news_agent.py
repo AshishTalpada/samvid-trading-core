@@ -31,7 +31,7 @@ FED_KEYWORDS = {
 
 class MacroNewsAgent:
     """
-    AI-powered Fed/CPI/macro news parser.
+    Fed/CPI/macro news parser.
     Reads Federal Reserve statements and FOMC minutes to instantly classify
     the policy stance as HAWKISH, DOVISH, or NEUTRAL — before algos can react.
     """

@@ -371,7 +371,7 @@ class MindArchitect:
         return self.sovereign.execute_node(node_id, context)
 
     def _check_complexity(self, code: str) -> bool:
-        """Sovereign Complexity Auditor. Ensures AI code stays human-legible."""
+        """Sovereign Complexity Auditor. Checks generated code for readability."""
         try:
             tree = ast.parse(code)
             # Basic metric: for/if/while depth
@@ -387,7 +387,7 @@ class MindArchitect:
             return False
 
     def _git_commit(self, file_path: str, target: str) -> None:
-        """Records the AI's healing session in the immutable project history."""
+        """Records a repair session in the immutable project history."""
         try:
             msg = f"AI_HEAL: [{os.path.basename(file_path)}] -> Fixed fragment: {target[:20]}..."
             subprocess.run(["git", "add", file_path], capture_output=True, text=True, check=True)

@@ -232,7 +232,6 @@ CORPORATE_KEYWORDS: list[str] = [
 ]
 
 TECH_KEYWORDS: list[str] = [
-    "AI",
     "robotics",
     "automation",
     "machinelearning",
@@ -365,7 +364,7 @@ class CausationGraph:
 DHATU_PROTOCOL_MAP: dict[str, dict[str, Any]] = {
     "Viyoga": {
         "dhatu": "Viyoga (Separation)",
-        "trigger": "BRICS alliance + AI chip ban + USD devaluation",
+        "trigger": "BRICS alliance + advanced chip ban + USD devaluation",
         "action": "FLATTEN",
         "detail": "Sell all Equities. Rotate into Gold/Uranium commodities.",
         "risk_modifier": 0.0,
@@ -388,7 +387,7 @@ DHATU_PROTOCOL_MAP: dict[str, dict[str, Any]] = {
         "dhatu": "Abhava (Absence)",
         "trigger": "Pandemic + housing collapse + VIX spike",
         "action": "CASH",
-        "detail": "100% Cash. Capital preservation absolute lockdown.",
+        "detail": "Move to cash and suspend new entries.",
         "risk_modifier": 0.0,
     },
     "Samyoga": {

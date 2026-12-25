@@ -9,7 +9,7 @@ class BiometricPrimeDirective:
     Core safety protocol enforcing that fundamental system rule changes
     (e.g., maximum drawdown limit, leverage limit) require physical biometric
     verification (FaceID/TouchID via mobile link) to prevent remote hijack
-    or AI-hallucinated parameter drift.
+    or unintended parameter drift.
     """
 
     def __init__(self):

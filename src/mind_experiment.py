@@ -107,7 +107,7 @@ class MindExperiment:
     async def _tool_gate_feature(self, feature_name: str, enabled: bool) -> dict[str, Any]:
         """
         Gates or enables a feature based on experiment results.
-        Ensures AI cannot enable features without recorded shadow performance.
+        Checks for attempts to enable features without recorded shadow performance.
         """
         logger.info(
             f"MindExperiment: Evaluating GATE request for {feature_name} (ENABLED={enabled})..."
@@ -125,7 +125,7 @@ class MindExperiment:
             # 2. EVIDENCE CHECK: Retrieve shadow performance from database
             try:
                 # Mock performance check - in production this queries QuestDB/SQLite
-                # We enforce that the AI cannot self-enable without performance metadata
+                # Evaluate shadow performance before promoting a feature.
                 performance = exp.get("performance_history", [])
                 promotion = evaluate_strategy_promotion(performance)
                 exp["promotion_report"] = promotion

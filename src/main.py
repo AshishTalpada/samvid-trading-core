@@ -2999,7 +2999,7 @@ class TradingSystem:
                 except Exception as e:
                     logger.error(f"Shutdown: Dhatu Oracle stop failed: {e}")
 
-            # 4. UNLOAD AI MODELS
+            # 4. UNLOAD MODELS
             logger.info("[SHUTDOWN STEP 4/9] Offloading Neural VRAM weights...")
             if hasattr(self, "native_slm") and self.native_slm:
                 try:
@@ -3488,7 +3488,7 @@ class TradingSystem:
 
                 success = await asyncio.to_thread(_optimize_and_train)
                 if success:
-                    logger.info("Sentinel: Deep Training Pulse & DB Integrity: 100%.")
+                    logger.info("Sentinel: Maintenance cycle returned without an error.")
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -3577,7 +3577,7 @@ if __name__ == "__main__":
         except Exception:
             pass  # Fallback for environments where buffer is not available
 
-    # Memory-Only Key Injection to retain 100% IQ with zero disk-print.
+    # Load service keys into process memory.
     import getpass
 
     from vault import Vault
