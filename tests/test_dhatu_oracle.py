@@ -46,6 +46,15 @@ def test_blackswan_detection():
 
 
 @pytest.mark.asyncio
+async def test_war_alert_requires_a_word_boundary():
+    oracle = DhatuOracle()
+    await oracle._on_news_received({"headline": "Forward guidance warning at Traders' Choice Awards"})
+    assert not oracle._flash_event.is_set()
+    await oracle._on_news_received({"headline": "Trade war escalates"})
+    assert oracle._flash_event.is_set()
+
+
+@pytest.mark.asyncio
 async def test_oracle_deduplicates_replayed_flash_headlines():
     oracle = DhatuOracle()
     headline = {"headline": "War escalation triggers market panic", "source": "TEST"}

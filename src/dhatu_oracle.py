@@ -921,7 +921,10 @@ class DhatuOracle:
             if len(self._news_buffer) > 100:
                 self._news_buffer.pop(0)
 
+            # Avoid matching WAR inside AWARDS, WARNING or FORWARD.
             found_k = [k for k in self._flash_keywords if k in h_up]
+            if "WAR" in found_k and not re.search(r"\bWAR(?:S|FARE|TIME)?\b", h_up):
+                found_k.remove("WAR")
             if found_k:
                 negators = ["NOT ", "NO ", "NEVER ", "FALSE ", "DENIES ", "REJECTS ", "UNLIKELY "]
                 is_negated = any(neg + k in h_up for k in found_k for neg in negators)
