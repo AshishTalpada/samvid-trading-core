@@ -173,3 +173,38 @@ async def test_health_exposes_bus_counters_and_only_alert_metadata():
     finally:
         await bus.stop()
         server.system.db_conn.close()
+
+
+@pytest.mark.asyncio
+async def test_learning_health_tracks_bus_ingestion_and_restart(tmp_path, monkeypatch):
+    import asyncio
+
+    from agent_d import LiveLearningEngine
+    from intelligence_bus import SharedIntelligenceBus
+
+    monkeypatch.chdir(tmp_path)
+    path = str(tmp_path / "test.db")
+    server = _server_with_snapshot("ONLINE")
+    bus = server.system.bus = SharedIntelligenceBus()
+    brain = server.system.trading_brain
+    learner = brain.live_learner = LiveLearningEngine(db_path=path, bus=bus)
+    updates = bus.subscribe("calibration.update")
+    worker = brain._learner_task = asyncio.create_task(learner.run())
+    try:
+        await asyncio.sleep(0)
+        await bus.publish("trade.exit", {
+            "trade_id": "test", "symbol": "XYZ", "pattern": "flag",
+            "pnl": 5, "r_multiple": 2, "exit_type": "BROKER_PROTECTIVE_FILL",
+            "exit_recorded_at": "2026-06-22T15:00:00+00:00",
+        })
+        update = await asyncio.wait_for(updates.get(), 3)
+        status = server._build_health_payload()["components"]["learning"]
+        assert status["worker_running"] and status["history_loaded"]
+        assert status["accepted"] == update["n_trades"] == 1
+        assert status["wins"] == 1 and not status["matrix_active"]
+        assert LiveLearningEngine(db_path=path).learning_status()["accepted"] == 1
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        await bus.stop()
+        server.system.db_conn.close()

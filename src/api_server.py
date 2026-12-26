@@ -128,6 +128,11 @@ class APIServer:
         for agent_name in ("contrarian_agent", "chaos_agent", "contagion_sentinel", "audit_agent"):
             advisory[agent_name] = "UP" if getattr(brain, agent_name, None) is not None else "DOWN"
         components["advisory_agents"] = advisory
+        learning_status = getattr(getattr(brain, "live_learner", None), "learning_status", None)
+        if callable(learning_status):
+            components["learning"] = learning_status()
+            worker = getattr(brain, "_learner_task", None)
+            components["learning"]["worker_running"] = worker is not None and not worker.done()
         stats = getattr(getattr(self.system, "bus", None), "get_stats", None)
         if callable(stats):
             components["event_bus"] = stats()
@@ -679,13 +684,12 @@ class APIServer:
                 top_pattern = "Gathering Data..."
                 memory_size = 0
                 if hasattr(brain, "live_learner") and brain.live_learner:
-                    matrix = getattr(brain.live_learner, "expectancy_matrix", {})
-                    memory_size = sum(m.get("occurences", 0) for m in matrix.values())
+                    learner = brain.live_learner
+                    memory_size = getattr(learner, "_n_trades", 0)
+                    matrix = getattr(getattr(learner, "_matrix", None), "matrix", {})
                     if matrix:
-                        best = max(matrix.items(), key=lambda x: x[1].get("win_rate", 0))
-                        top_pattern = (
-                            f"{best[0].split('|')[0]}: {best[1].get('win_rate', 0) * 100:.1f}% WR"
-                        )
+                        key, best = max(matrix.items(), key=lambda item: item[1].win_rate)
+                        top_pattern = f"{key.split('|')[0]}: {best.win_rate:.1%} WR"
 
                 # Extract Agent A logic already collected
                 scan_stats = getattr(brain, "last_scan_stats", {})

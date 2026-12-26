@@ -1317,6 +1317,8 @@ class LiveLearningEngine:
         self._candle_queue: _asyncio.Queue | None = None
         self.alpha_watchdog = AlphaDecayWatchdog()
         self._latest_alpha_health: dict[str, dict[str, Any]] = {}
+        self._excluded_history = 0
+        self._history_loaded = False
         self._ensure_table()
         self._load_history()
         backfill = self._backfill_market_observations()
@@ -1438,6 +1440,7 @@ class LiveLearningEngine:
             self._n_trades = self._coerce_sql_count(row[0]) if row else 0
             self._n_wins = self._coerce_sql_count(row[1]) if row else 0
             total = self._coerce_sql_count(conn.execute("SELECT COUNT(*) FROM agent_d_trades").fetchone()[0])
+            self._excluded_history = total - self._n_trades
             if total > self._n_trades:
                 _lld_logger.warning(
                     "Learning history accepted %d of %d rows. Excluded %d for missing or "
@@ -1489,6 +1492,7 @@ class LiveLearningEngine:
             for trade in self._recent_trades:
                 self._record_alpha_health(trade, emit_log=False)
 
+            self._history_loaded = True
             rating = self._gate.rate_data(self._n_trades)
             _lld_logger.info(
                 f"LiveLearningEngine: History Handled (Total: {self._n_trades} trades, Rating: {rating})"
@@ -1973,6 +1977,18 @@ class LiveLearningEngine:
                 f" [Agent D Evolution]: Trade #{n} integrated. System Wisdom permanently anchored."
             )
 
+    def learning_status(self) -> dict:
+        """In-memory progress, independent of whether the matrix has activated."""
+        return {
+            "history_loaded": self._history_loaded,
+            "accepted": self._n_trades,
+            "wins": self._n_wins,
+            "excluded_history": self._excluded_history,
+            "can_adapt": self._gate.can_adapt(self._n_trades),
+            "matrix_active": self._matrix.activated,
+            "matrix_threshold": self._matrix.MIN_TRADES,
+        }
+
     async def _publish_calibration(self) -> None:
         """Publish calibration.update so Brain can tune thresholds live."""
         if self.bus is None:
@@ -2059,13 +2075,17 @@ class LiveLearningEngine:
                 try:
                     trade_task = _asyncio.create_task(q.get())
                     obs_task = _asyncio.create_task(q_obs.get())
-                    done, pending = await _asyncio.wait(
-                        {trade_task, obs_task},
-                        timeout=60.0,
-                        return_when=_asyncio.FIRST_COMPLETED,
-                    )
-                    for task in pending:
-                        task.cancel()
+                    try:
+                        done, _ = await _asyncio.wait(
+                            {trade_task, obs_task},
+                            timeout=60.0,
+                            return_when=_asyncio.FIRST_COMPLETED,
+                        )
+                    finally:
+                        for task in (trade_task, obs_task):
+                            if not task.done():
+                                task.cancel()
+                        await _asyncio.gather(trade_task, obs_task, return_exceptions=True)
                     if not done:
                         continue
                     for task in done:
