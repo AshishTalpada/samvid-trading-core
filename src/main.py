@@ -2844,6 +2844,16 @@ class TradingSystem:
             except TimeoutError:
                 continue
 
+    async def _drain_quote_batches(self) -> None:
+        """Let quote callbacks finish before stopping the shared bus."""
+        task = self.background_tasks.get("tick_batcher")
+        if task is None:
+            return
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        await self.bus.drain_callbacks("tick.batch")
+
     async def shutdown(self) -> None:
         """Graceful shutdown sequence: Step-by-Step Institutional Guard."""
         if not hasattr(self, "_shutdown_lock"):
@@ -2963,6 +2973,11 @@ class TradingSystem:
                     await self.tv_quote_streamer.stop()
                 except Exception as e:
                     logger.error(f"Shutdown: TV Quote Streamer stop failed: {e}")
+
+            try:
+                await asyncio.wait_for(self._drain_quote_batches(), timeout=3)
+            except Exception as exc:
+                logger.warning("Shutdown: quote drain incomplete: %r", exc)
 
             if hasattr(self, "data_pipeline") and self.data_pipeline:
                 try:

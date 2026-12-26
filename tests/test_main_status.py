@@ -479,3 +479,30 @@ async def test_ibkr_reconnect_loop_uses_critical_delay_when_positions_exposed() 
 
     assert sleep_calls == [7.0]
     system.connect_ibkr.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_shutdown_drains_batcher_before_stopping_bus():
+    from intelligence_bus import SharedIntelligenceBus
+    from tick_batcher import TickBatcher
+
+    system = _system()
+    system.bus = SharedIntelligenceBus()
+    received = []
+
+    async def handle(payload):
+        await asyncio.sleep(0.01)
+        received.append(payload["symbol"])
+
+    system.bus.on("tick.batch", handle)
+    batcher = TickBatcher(flush_interval_ms=60000)
+    task = asyncio.create_task(batcher.run(system.bus))
+    system.background_tasks["tick_batcher"] = task
+    await asyncio.sleep(0)
+    batcher.push("XYZ", 12)
+    try:
+        await asyncio.wait_for(system._drain_quote_batches(), 1)
+        assert task.done()
+        assert received == ["XYZ"]
+    finally:
+        await system.bus.stop()

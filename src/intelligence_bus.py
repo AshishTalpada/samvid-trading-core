@@ -562,6 +562,18 @@ class SharedIntelligenceBus:
             "handler_errors": self._handler_errors,
         }
 
+    async def drain_callbacks(self, topic: str) -> None:
+        """Wait for queued callbacks after producers have stopped."""
+        queues = set()
+        for ref in self._callbacks.get(topic, ()):
+            handler = ref() if isinstance(ref, weakref.ReferenceType) else ref
+            if handler is not None:
+                worker = self._callback_workers.get(self._handler_key(handler))
+                if worker is not None:
+                    queues.add(worker[0])
+        if queues:
+            await asyncio.gather(*(queue.join() for queue in queues))
+
     async def stop(self) -> None:
         """Sovereign Shutdown: Terminates all callback workers and pending tasks."""
         logger.info("SharedIntelligenceBus: Shutting down matrix...")
