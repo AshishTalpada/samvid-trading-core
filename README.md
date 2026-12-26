@@ -376,8 +376,6 @@ If Samvid Trading Core is useful to you, please consider:
 
 > Just discovered Samvid Trading Core — an open-source, multi-agent AI algorithmic trading engine with IBKR + MT5 paper trading, risk management, and Telegram alerts. Built in Python + Rust. Check it out: https://github.com/AshishTalpada/samvid-trading-core
 
-**Sponsor the author** to support ongoing development — add your sponsor link or Buy Me A Coffee URL here.
-
 ---
 
 ## 📚 Related Projects & Keywords
