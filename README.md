@@ -37,6 +37,8 @@ Check the startup log for the effective mode. A saved operating-system keyring v
 
 The [operations guide](docs/ops_guide.md) explains how to distinguish a scheduled pause, a broker connection problem, and an order awaiting confirmation.
 
+See the [event routing map](docs/event-routing.md) for publishers, listeners and delivery checks.
+
 ## Check a change
 
 ```powershell
