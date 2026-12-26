@@ -35,7 +35,10 @@ async def test_yahoo_outage_preserves_other_news_and_retries(pipeline_with_db, m
 
     pipeline = pipeline_with_db
     pipeline.finnhub_key = ""
-    pipeline.bus = None
+    from intelligence_bus import SharedIntelligenceBus
+    pipeline.bus = SharedIntelligenceBus()
+    summaries = pipeline.bus.subscribe("news.update")
+    articles = pipeline.bus.subscribe("news.event")
     calls = []
 
     async def other_news(symbol, limit):
@@ -50,7 +53,13 @@ async def test_yahoo_outage_preserves_other_news_and_retries(pipeline_with_db, m
     pipeline.openbb = SimpleNamespace(is_available=True, fetch_news=other_news)
     monkeypatch.setattr(data_pipeline.yf, "Ticker", ticker)
     await pipeline.fetch_news("SPY")
+    assert summaries.qsize() == articles.qsize() == 1
+    article = await articles.get()
+    assert await summaries.get() == {
+        "symbol": "SPY", "headlines": ["Update for SPY"], "avg_sentiment": article["sentiment"]
+    }
     assert (await pipeline.fetch_news("QQQ"))[0]["headline"] == "Update for QQQ"
+    assert summaries.empty()
     assert calls == ["SPY"]
     pipeline._yahoo_news_retry_at = time.monotonic() - 1
     assert (await pipeline.fetch_news("DIA"))[-1]["headline"] == "Recovery"

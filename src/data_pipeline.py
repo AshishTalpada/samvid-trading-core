@@ -911,6 +911,14 @@ class DataPipeline:
             if self.bus is not None:
                 for item in combined_news[:5]:
                     await self.bus.publish("news.event", item)
+                # The observer tracks broad sentiment, never a single company.
+                if symbol == "SPY":
+                    sample = combined_news[:5]
+                    await self.bus.publish("news.update", {
+                        "symbol": symbol,
+                        "avg_sentiment": sum(item["sentiment"] for item in sample) / len(sample),
+                        "headlines": [item["headline"] for item in sample],
+                    })
 
             # Log top headlines for Cockpit visibility
             for item in combined_news[:3]:  # type: ignore
@@ -1525,8 +1533,8 @@ class DataPipeline:
         while self.is_running:
             try:
                 # 1. Broad Market Resonance (SPY)
+                news = await self.fetch_news("SPY", limit=15)
                 if self.news_memory:
-                    news = await self.fetch_news("SPY", limit=15)
                     if news:
                         for item in news[:5]:
                             await self.news_memory.store_memory(
