@@ -462,7 +462,7 @@ class ConditionalExpectancyMatrix:
 
     MIN_TRADES = 200  # M-04: Matrix inactive until n>=200 trades (spec-required statistical gate)
 
-    def __init__(self, db_path: str = "data/trading.db") -> None:
+    def __init__(self, db_path: str = "data/trading.db", *, load_priors: bool = True) -> None:
         self.db_path = db_path
         self.priors: dict[str, dict] = {}
         self.matrix: dict[str, ExpectancyData] = {}
@@ -470,7 +470,8 @@ class ConditionalExpectancyMatrix:
         self.activated = False
         self.gate = StatisticalSignificanceGate()
         self.n_live_historical = 0  # Tracks total live trades processed
-        self._load_priors()
+        if load_priors:
+            self._load_priors()
 
     def _load_priors(self) -> None:
         """Load Bayesian priors with hierarchy: Dynamic (Live) > Static (Historical)."""
@@ -571,9 +572,19 @@ class ConditionalExpectancyMatrix:
             )
         )
 
-        for i, trade in enumerate(trade_history):
+        if incremental:
+            # Age previous observations just as a full chronological rebuild would.
+            if not isinstance(trade_history, list):
+                trade_history = list(trade_history)
+            decay = math.exp(-len(trade_history) / 500.0)
+            for stats in self._raw_stats.values():
+                for metric in ("weighted_n", "weighted_wins", "weighted_r"):
+                    stats[metric] *= decay
+            n_base = self.n_live_historical + len(trade_history)
+
+        for trade in trade_history:
             pattern = trade.get("pattern", "UNKNOWN")
-            regime = trade.get("regime", "UNKNOWN")
+            regime = self._normalize_regime(trade.get("regime"))
             session = trade.get("session", "UNKNOWN")
             outcome = trade.get("outcome", "LOSS")
             try:
@@ -603,7 +614,7 @@ class ConditionalExpectancyMatrix:
 
             # Time-Decay Weighting
             # In incremental mode, i might start at 0 but we want it to be the 'current' trade
-            idx = self.n_live_historical if incremental else i
+            idx = self.n_live_historical
             age_index = n_base - 1 - idx
             weight = math.exp(-max(0, age_index) / 500.0)
 
@@ -612,11 +623,7 @@ class ConditionalExpectancyMatrix:
             if outcome == "WIN":
                 self._raw_stats[key]["weighted_wins"] += weight
 
-            if not incremental:
-                self.n_live_historical += 1
-
-        if incremental:
-            self.n_live_historical += i + 1
+            self.n_live_historical += 1
 
         # 3. Finalize ExpectancyData objects
         self.matrix = {}
@@ -1300,11 +1307,13 @@ class LiveLearningEngine:
         self.evolution_engine = evolution_engine
         self.dms = dms
         self._gate = StatisticalSignificanceGate()
-        self._matrix = ConditionalExpectancyMatrix()
+        # A saved matrix already includes prior exits. Replaying it alongside
+        # SQLite would count those exits twice and bypass per-pattern gates.
+        self._matrix = ConditionalExpectancyMatrix(db_path=db_path, load_priors=False)
         self._entropy = SystemEntropyMonitor()
         self._n_trades = 0
         self._n_wins = 0
-        self._recent_trades: _deque[dict] = _deque(maxlen=200)  # RAM-Lean buffer
+        self._recent_trades: _deque[dict] = _deque(maxlen=max(200, ConditionalExpectancyMatrix.MIN_TRADES))
         self._candle_queue: _asyncio.Queue | None = None
         self.alpha_watchdog = AlphaDecayWatchdog()
         self._latest_alpha_health: dict[str, dict[str, Any]] = {}
@@ -1442,7 +1451,7 @@ class LiveLearningEngine:
 
                 # Fetch only required columns for matrix build
                 cursor = conn.execute(
-                    "SELECT pattern, regime, session, outcome, r_multiple FROM validated_learning_history"
+                    "SELECT pattern, regime, session, outcome, r_multiple FROM validated_learning_history ORDER BY id"
                 )
 
                 # Use a generator to build matrix without a full list copy
@@ -1935,30 +1944,13 @@ class LiveLearningEngine:
         ):
             await self.bus.publish("alpha.decay", alpha_health)
 
-        # Build matrix if threshold crossed (AND trade is NOT dirty)
         is_dirty = payload.get("is_dirty", False)
+        # The first activation needs every eligible trade, including the warm-up.
         if result["matrix_active"] and not is_dirty:
-            # Re-incrementally build matrix? No, for now we let build() take
-            # the single new trade to be fast.
-            matrix_data_raw = self._matrix.build(
-                [trade], total_count=self._n_trades, incremental=True
-            )
-            # Condense to top patterns for the bus payload
-            top_patterns = []
-            for key, ed in sorted(
-                matrix_data_raw.items(),
-                key=lambda kv: kv[1].avg_r,
-                reverse=True,
-            )[:10]:
-                top_patterns.append(
-                    {
-                        "key": key,
-                        "win_rate": round(ed.win_rate, 3),
-                        "avg_r": round(ed.avg_r, 3),
-                        "n": ed.n_trades,
-                        "rating": ed.data_rating,
-                    }
-                )
+            if self._matrix.activated:
+                self._matrix.build([trade], total_count=n, incremental=True)
+            else:
+                self._matrix.build(list(self._recent_trades), total_count=n)
 
         # Publish calibration.update so Brain can tune thresholds live
         if not is_dirty and (n % 10 == 0 or n < 10):
@@ -2037,7 +2029,7 @@ class LiveLearningEngine:
         q = self.bus.subscribe("trade.exit", maxsize=200)
         q_obs = self.bus.subscribe("market.observation", maxsize=1000)
 
-        if self._matrix.activated:
+        if self._n_trades:
             await self._publish_calibration()
 
         last_dream_at = 0

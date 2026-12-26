@@ -271,3 +271,31 @@ async def test_market_observation_expiry_does_not_invent_stale_returns(tmp_path)
     conn.close()
 
     assert row == ("EXPIRED", None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_matrix_warmup_increment_and_restart_agree(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = str(tmp_path / "warmup.db")
+    engine = LiveLearningEngine(db_path=path)
+    limit = engine._matrix.MIN_TRADES
+    base = dict(symbol="XYZ", pattern="flag", regime="CHALA", session="RTH")
+    rows = [dict(base, trade_id=str(i), outcome="WIN", pnl=5, r_multiple=1)
+            for i in range(limit - 1)]
+    assert engine.persist_batch(rows) == limit - 1
+    engine = LiveLearningEngine(db_path=path)
+    assert not engine._matrix.activated
+    for i in (limit, limit + 1):
+        await engine._handle_trade_exit(dict(base, trade_id=str(i), pnl=-2, r_multiple=-1))
+        assert engine._matrix.n_live_historical == i
+    key = "flag|VOLATILE|RTH"
+    before = engine._matrix.matrix[key]
+    assert before.n_trades == limit + 1
+    assert before.wins == limit - 1
+    assert (tmp_path / "scratch/priors/dynamic_priors.json").exists()
+    restored = LiveLearningEngine(db_path=path)
+    after = restored._matrix.matrix[key]
+    assert after.n_trades == before.n_trades
+    assert after.win_rate == pytest.approx(before.win_rate)
+    assert after.avg_r == pytest.approx(before.avg_r)
+    assert restored.get_win_rate("flag", "CHALA") == pytest.approx(before.win_rate)
