@@ -347,3 +347,43 @@ class TestNeuralSemaphore:
         sem1 = TradingCoordinator.get_neural_semaphore()
         sem2 = TradingCoordinator.get_neural_semaphore()
         assert sem1 is sem2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("audit", ["audit-42", None])
+async def test_registered_order_survives_alert_failure(mock_coordinator, monkeypatch, audit):
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    import coordinator
+
+    coord = mock_coordinator
+    brain = coord.brain
+    brain.positions = []
+    brain.active_broker = "IBKR"
+    brain.mode = "ibkr_paper"
+    brain.db_conn = None
+    brain._state_lock = asyncio.Lock()
+    brain._place_ibkr_order = AsyncMock(return_value="42")
+    brain._log_trade_entry = AsyncMock()
+    brain._safe_publish = AsyncMock()
+    brain._get_vix = AsyncMock(side_effect=RuntimeError("offline"))
+    monkeypatch.setenv("SOVEREIGN_BACKTEST_GATE", "0")
+    monkeypatch.setattr(coordinator, "LEDGER", MagicMock())
+    alert = AsyncMock(side_effect=RuntimeError("offline"))
+    monkeypatch.setattr(coordinator, "send_telegram_alert", alert)
+    monkeypatch.setattr(coord, "_format_execution_alert", lambda **kwargs: "test")
+    monkeypatch.setattr(coord, "_entry_data_block_reason", lambda symbol: None)
+    pattern = SimpleNamespace(name="test", category="SWING", entry=10, stop=9, target=12)
+    decision = {"decision": "EXECUTE"}
+    if audit:
+        decision["governance_audit_id"] = audit
+    assert await coord._execute_decision("XYZ", decision, pattern, [], False, shares=2)
+    brain._place_ibkr_order.assert_awaited_once()
+    alert.assert_awaited_once()
+    pos, = brain.positions
+    assert pos.meta["governance_audit_id"] == audit
+    brain._log_trade_entry.assert_awaited_once_with(pos)
+    brain._safe_publish.assert_awaited_once()
+    topic, payload = brain._safe_publish.await_args.args
+    assert (topic, payload["trade_id"], payload["audit_id"]) == ("trade.entry", "42", audit)

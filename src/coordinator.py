@@ -883,7 +883,7 @@ class TradingCoordinator:
                             self._finalize_open_task(task, "GOVERNANCE_VETO", reason)
                             return False
                         # Attach audit id to the proposal for trade.exit learning.
-                        governance_audit_id = gov.audit_id  # noqa: F841
+                        governance_audit_id = gov.audit_id
 
                 # Sizing Calculation for Context
                 # For probes: skip the sizer entirely — it will return 0 shares with no live data.
@@ -1618,6 +1618,7 @@ class TradingCoordinator:
                     return False
 
                 if not is_probe:
+                    decision = {**decision, "governance_audit_id": governance_audit_id}
                     self.exoskeleton.store_cortex_cache(
                         symbol, pattern.entry, decision, all_votes, shares
                     )
@@ -1867,20 +1868,6 @@ class TradingCoordinator:
                     side_str = "LONG" if order_side == "BUY" else "SHORT"
                     full_intent = f"{side_str} {intent}"
 
-                    await send_telegram_alert(
-                        self._format_execution_alert(
-                            symbol=symbol,
-                            order_id=order_id,
-                            pattern=pattern,
-                            order_side=order_side,
-                            intent=intent,
-                            shares=shares,
-                            quorum_count=quorum_count,
-                            decision=decision,
-                            task_id=task.id if task else "N/A",
-                        )
-                    )
-
                     from system_types import Position
 
                     broker_name = self.brain.active_broker.lower()
@@ -1926,12 +1913,36 @@ class TradingCoordinator:
                             "intended_entry_price": pattern.entry,
                             "estimated_entry_commission": estimated_entry_commission,
                             "estimated_entry_slippage": estimated_entry_slippage,
-                            "governance_audit_id": governance_audit_id,  # noqa: F821
+                            "governance_audit_id": decision.get("governance_audit_id"),
                         }
                     )
                     async with self.brain._state_lock:
                         self.brain.positions.append(pos)
                     await self.brain._log_trade_entry(pos)
+                    await self.brain._safe_publish("trade.entry", {
+                        "symbol": symbol, "trade_id": pos.trade_id, "pattern": pattern.name,
+                        "entry": pattern.entry, "stop": pattern.stop, "target": pattern.target,
+                        "qty": signed_shares, "account": broker_name,
+                        "regime": self.brain.current_regime, "status": "registered",
+                        "audit_id": pos.meta["governance_audit_id"],
+                    })
+
+                    try:
+                        await send_telegram_alert(
+                            self._format_execution_alert(
+                                symbol=symbol,
+                                order_id=order_id,
+                                pattern=pattern,
+                                order_side=order_side,
+                                intent=intent,
+                                shares=shares,
+                                quorum_count=quorum_count,
+                                decision=decision,
+                                task_id=task.id if task else "N/A",
+                            )
+                        )
+                    except Exception:
+                        logger.warning("Entry notification failed for %s", symbol, exc_info=True)
 
                     # AUTO THESIS GENERATION: document the trade rationale
                     try:
