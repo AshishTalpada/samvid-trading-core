@@ -37,6 +37,7 @@ class TickBatch:
 
     symbol: str
     count: int = 0
+    first_price: float = 0.0
     last_price: float = 0.0
     bid: float = 0.0
     ask: float = 0.0
@@ -48,6 +49,8 @@ class TickBatch:
     ts_last: float = field(default_factory=time.monotonic)
 
     def update(self, price: float, bid: float, ask: float, size: float) -> None:
+        if not self.count:
+            self.first_price = price
         self.count += 1
         self.last_price = price
         self.bid = bid
@@ -72,6 +75,7 @@ class TickBatch:
         return {
             "symbol": self.symbol,
             "count": self.count,
+            "open": self.first_price,
             "price": self.last_price,
             "bid": self.bid,
             "ask": self.ask,

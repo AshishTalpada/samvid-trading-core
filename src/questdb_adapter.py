@@ -305,6 +305,17 @@ class QuestDBAdapter:
         except asyncio.QueueFull as e:
             logger.debug("QuestDB: trade queue full, line dropped: %s", e)
 
+    def enqueue_live_bar(self, line: str) -> bool:
+        """Queue one completed candle for the managed ILP writer."""
+        if not self.enabled:
+            return False
+        try:
+            self._queue.put_nowait(line.rstrip())
+            return True
+        except asyncio.QueueFull:
+            logger.warning("QuestDB live candle queue full")
+            return False
+
     def log_tick(self, symbol: str, price: float, size: float) -> None:
         """Log a real-time HFT tick to QuestDB via the managed ILP queue."""
         if not self.enabled:

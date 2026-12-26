@@ -2440,7 +2440,10 @@ class TradingSystem:
 
             # Always start HFT streamer — falls back to Bus-only if QuestDB offline
             logger.info("\n[9/10] Starting Real-Time Quote Streamers...")
-            # watchlist is already defined in step 8.5
+            # Both quote feeds share one batcher across broker reconnects.
+            from tick_batcher import TICK_BATCHER
+            self._start_supervised_task("tick_batcher", lambda: TICK_BATCHER.run(self.bus))
+
             if self.tv_quote_streamer:
                 self._start_supervised_task(
                     "tv_quote_streamer", lambda: self.tv_quote_streamer.run(watchlist)

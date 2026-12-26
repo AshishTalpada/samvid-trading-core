@@ -428,7 +428,6 @@ class IBKRStreamer:
 
                 self._publisher_task = asyncio.create_task(self._bus_publisher())
                 self._drain_task = asyncio.create_task(self._qdb_drain_worker())
-                self._batcher_task = asyncio.create_task(TICK_BATCHER.run(self.bus))
 
                 # 1. Bind events with Deduplication Guard
                 try:
@@ -485,8 +484,6 @@ class IBKRStreamer:
                     self._publisher_task.cancel()
                 if hasattr(self, "_drain_task") and self._drain_task:
                     self._drain_task.cancel()
-                if hasattr(self, "_batcher_task") and self._batcher_task:
-                    self._batcher_task.cancel()
                 try:
                     if self.ib:
                         self.ib.pendingTickersEvent.disconnect(self.on_tick)

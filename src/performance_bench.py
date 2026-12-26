@@ -99,7 +99,7 @@ async def benchmark_tick_batcher() -> None:
         latency = (time.monotonic() - ts_last) * 1000
         metrics["latencies"].append(latency)
 
-    bus.subscribe("tick.batch", _on_batch)
+    bus.on("tick.batch", _on_batch)
 
     # Start bus dispatch loop if it has one (or mock it)
     dispatch_task = None

@@ -96,7 +96,7 @@ class CandleWriter:
     # ── bus wiring ────────────────────────────────────────────────────────────
 
     async def start(self, bus: "SharedIntelligenceBus") -> None:
-        bus.subscribe("tick.batch", self._on_batch)
+        bus.on("tick.batch", self._on_batch)
         logger.info(f"CandleWriter: Active | timeframes={self._timeframes}")
 
     async def _on_batch(self, data: dict) -> None:
@@ -124,15 +124,19 @@ class CandleWriter:
             if tf not in active:
                 active[tf] = Bar(symbol=symbol, timeframe=tf, ts_open=bar_ts)
 
-            active[tf].update(price, volume, ticks)
+            bar = active[tf]
+            first = not bar.tick_count
+            bar.update(price, volume, ticks)
+            if first:
+                bar.open = float(data.get("open", price))
+            bar.high = max(bar.high, float(data.get("high", price)))
+            bar.low = min(bar.low, float(data.get("low", price)))
 
     async def _write(self, bar: Bar) -> None:
         if self._qdb is None:
             return
         try:
-            writer = getattr(self._qdb, "_writer", None)
-            if writer and not writer.is_closing():
-                writer.write(bar.to_ilp().encode())
+            if self._qdb.enqueue_live_bar(bar.to_ilp()):
                 self._bars_written += 1
         except Exception as e:
             logger.error(f"CandleWriter: ILP write failed ({bar.symbol}): {e}")
