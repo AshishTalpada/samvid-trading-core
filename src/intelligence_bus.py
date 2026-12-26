@@ -39,6 +39,7 @@ Design decisions:
 import asyncio
 import hashlib
 import hmac
+import inspect
 import json
 import logging
 import weakref
@@ -76,8 +77,10 @@ class SharedIntelligenceBus:
         self._publish_count: int = 0
         self._tie_breaker: int = 0  # Tie-breaker for PriorityQueue comparison
 
-        self._pending_publish_tasks = set()
-        self._max_publish_tasks = 50
+        self._activity = weakref.WeakSet()
+        self._delivery_drops = 0
+        self._observer_drops = 0
+        self._handler_errors = 0
 
         self.TOPIC_PRIORITIES = {
             "oracle.freeze": 0,  # Hard Stop (Abhava)
@@ -165,8 +168,6 @@ class SharedIntelligenceBus:
                 return
 
         # Determine if we should use WeakMethod (for instance methods) or ref (for functions)
-        import inspect
-
         if inspect.ismethod(handler):
             ref = weakref.WeakMethod(handler)
         else:
@@ -253,10 +254,13 @@ class SharedIntelligenceBus:
                     logger.debug("BUS: Handler collected by GC. Terminating worker.")
                     break
 
-                await handler(payload)
+                result = handler(payload)
+                if inspect.isawaitable(result):
+                    await result
             except asyncio.CancelledError:
                 break
             except Exception as e:
+                self._handler_errors += 1
                 # Get name safely for logging
                 # Check for .__name__ or .__class__.__name__ or str()
                 h_name = getattr(handler_ref, "__name__", "unknown_handler")
@@ -298,47 +302,51 @@ class SharedIntelligenceBus:
 
     # Publish
 
-    def _on_publish_task_done(self, task: asyncio.Task) -> None:
-        """Cleanup finished publish tasks from the tracker."""
-        self._pending_publish_tasks.discard(task)
+    def subscribe_activity(self, maxsize: int = 256) -> asyncio.Queue:
+        """Observe all topics without receiving trade instructions or raw payloads."""
+        if maxsize < 1:
+            raise ValueError("Activity queue must be bounded")
+        queue = asyncio.Queue(maxsize=maxsize)
+        self._activity.add(queue)
+        return queue
 
-    async def _publish_with_concurrency(self, topic: str, p_item: tuple, r_item: tuple) -> None:
-        """Internal publish implementation with event delivery."""
-        # 1. Push to all queued subscribers
-        for ref in list(self._subscribers.get(topic, [])):
-            q = ref() if isinstance(ref, weakref.ReferenceType) else ref
-            if q:
-                try:
-                    q.put_nowait(p_item)
-                except (asyncio.QueueFull, Exception) as e:
-                    logger.debug(
-                        "IntelligenceBus: subscriber queue full or error for topic %s: %s", topic, e
-                    )
+    def _deliver(self, topic: str, p_item: tuple, r_item: tuple) -> None:
+        delivered = dropped = 0
 
-        # 2. Push to wildcard relay queues
-        for q in list(self._relay_queues):
+        def enqueue(queue, item):
+            nonlocal delivered, dropped
             try:
-                q.put_nowait(r_item)
-            except (asyncio.QueueFull, Exception) as e:
-                logger.debug(
-                    "IntelligenceBus: relay queue full or error for topic %s: %s", topic, e
-                )
+                queue.put_nowait(item)
+                delivered += 1
+            except asyncio.QueueFull:
+                dropped += 1
 
-        # 3. Push to callback workers
-        for ref in self._callbacks.get(topic, []):
-            handler = ref() if isinstance(ref, (weakref.WeakMethod, weakref.ReferenceType)) else ref
-            if handler:
-                handler_key = self._handler_key(handler)
-                if handler_key in self._callback_workers:
-                    q, _ = self._callback_workers[handler_key]
-                    try:
-                        q.put_nowait(p_item)
-                    except asyncio.QueueFull as e:
-                        logger.debug(
-                            "IntelligenceBus: callback worker queue full for topic %s: %s", topic, e
-                        )
+        for ref in self._subscribers.get(topic, ()):
+            queue = ref() if isinstance(ref, weakref.ReferenceType) else ref
+            if queue is not None:
+                enqueue(queue, p_item)
+        for queue in self._relay_queues:
+            enqueue(queue, r_item)
+        for ref in self._callbacks.get(topic, ()):
+            handler = ref() if isinstance(ref, weakref.ReferenceType) else ref
+            if handler is not None:
+                worker = self._callback_workers.get(self._handler_key(handler))
+                if worker and not worker[1].done():
+                    enqueue(worker[0], p_item)
+                else:
+                    dropped += 1
+        self._delivery_drops += dropped
+        for observer in self._activity:
+            try:
+                observer.put_nowait({
+                    "topic": topic, "sequence": p_item[1],
+                    "enqueued": delivered, "dropped": dropped,
+                })
+            except asyncio.QueueFull:
+                self._observer_drops += 1
 
     async def publish(self, topic: str, payload: Any = None) -> None:
+        await asyncio.sleep(0)
         self._publish_count += 1
 
         # Determine Priority (0=Urgent, 10=Normal)
@@ -357,8 +365,6 @@ class SharedIntelligenceBus:
         envelope = {"topic": topic, "payload": payload}
         r_item = (priority, self._tie_breaker, ts, envelope)
 
-        await asyncio.sleep(0)
-
         if priority <= 2:
             logger.info(f" BUS PRIORITY [{priority}]: {topic}")
         else:
@@ -368,27 +374,8 @@ class SharedIntelligenceBus:
         if self._publish_count % 1000 == 0:
             self._prune_dead_references()
 
-        # Check concurrency before spawning a delivery task
-        if len(self._pending_publish_tasks) >= self._max_publish_tasks:
-            # Low-priority drop to preserve event loop health
-            if priority >= 10:
-                logger.warning(
-                    f"BUS BACKPRESSURE: Dropped {topic} (P{priority}) — "
-                    f"{len(self._pending_publish_tasks)} tasks pending"
-                )
-                return
-            else:
-                # High-priority: run synchronously but briefly
-                logger.warning(
-                    f"BUS BACKPRESSURE: Running {topic} (P{priority}) synchronously — "
-                    f"{len(self._pending_publish_tasks)} tasks pending"
-                )
-                await self._publish_with_concurrency(topic, p_item, r_item)
-                return
-
-        task = asyncio.create_task(self._publish_with_concurrency(topic, p_item, r_item))
-        self._pending_publish_tasks.add(task)
-        task.add_done_callback(self._on_publish_task_done)
+        # Only nonblocking queue writes. Each handler runs in its own worker.
+        self._deliver(topic, p_item, r_item)
 
     def publish_sync(self, topic: str, payload: Any = None) -> None:
         """
@@ -568,7 +555,11 @@ class SharedIntelligenceBus:
         return {
             "topics": {topic: len(queues) for topic, queues in self._subscribers.items()},
             "callbacks": {topic: len(cbs) for topic, cbs in self._callbacks.items()},
-            "pending_publish_tasks": len(self._pending_publish_tasks),
+            "pending_publish_tasks": 0,
+            "published": self._publish_count,
+            "delivery_drops": self._delivery_drops,
+            "observer_drops": self._observer_drops,
+            "handler_errors": self._handler_errors,
         }
 
     async def stop(self) -> None:
@@ -579,17 +570,11 @@ class SharedIntelligenceBus:
         for _q, task in list(self._callback_workers.values()):
             task.cancel()
 
-        # 2. Cancel pending publish tasks
-        for task in list(self._pending_publish_tasks):
-            if not task.done():
-                task.cancel()
-
-        if self._pending_publish_tasks:
-            await asyncio.gather(*self._pending_publish_tasks, return_exceptions=True)
-
-        # Clear dictionary and pending tasks
-        self._callback_workers = {}
-        self._pending_publish_tasks.clear()
+        workers = [task for _, task in self._callback_workers.values()]
+        self._callback_workers.clear()
+        self._callbacks.clear()
+        if workers:
+            await asyncio.gather(*workers, return_exceptions=True)
         logger.info("SharedIntelligenceBus: Matrix OFFLINE.")
 
 

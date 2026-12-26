@@ -50,3 +50,38 @@ async def test_callback_exception_balances_worker_queue() -> None:
     await asyncio.wait_for(worker_queue.join(), timeout=1.0)
 
     bus.off("test.error", failing_handler)
+
+
+@pytest.mark.asyncio
+async def test_burst_fanout_with_slow_consumer_and_read_only_activity():
+    bus = SharedIntelligenceBus()
+    slow = bus.subscribe("tick.batch", maxsize=1)
+    fast = bus.subscribe("tick.batch")
+    unrelated = bus.subscribe("trade.entry")
+    activity = bus.subscribe_activity()
+    stalled = bus.subscribe_activity(maxsize=1)
+    seen = []
+
+    def record(payload):
+        seen.append(payload)
+        return {"ok": True}
+
+    bus.on("tick.batch", record)
+    try:
+        await asyncio.gather(*(bus.publish("tick.batch", i) for i in range(90)))
+        await asyncio.wait_for(bus._callback_workers[record][0].join(), timeout=2)
+        assert seen == list(range(90))
+        assert fast.qsize() == 90
+        assert [await fast.get() for _ in range(90)] == seen
+        assert slow.qsize() == stalled.qsize() == 1
+        assert unrelated.empty()
+        assert activity.qsize() == 90
+        assert await activity.get() == {
+            "topic": "tick.batch", "sequence": 1, "enqueued": 3, "dropped": 0
+        }
+        assert (await activity.get())["dropped"] == 1
+        assert bus.get_stats()["delivery_drops"] == 89
+        assert bus.get_stats()["observer_drops"] == 89
+        assert bus.get_stats()["handler_errors"] == 0
+    finally:
+        await bus.stop()
