@@ -128,6 +128,11 @@ class APIServer:
         for agent_name in ("contrarian_agent", "chaos_agent", "contagion_sentinel", "audit_agent"):
             advisory[agent_name] = "UP" if getattr(brain, agent_name, None) is not None else "DOWN"
         components["advisory_agents"] = advisory
+        stats = getattr(getattr(self.system, "bus", None), "get_stats", None)
+        if callable(stats):
+            components["event_bus"] = stats()
+        if getattr(self, "_last_system_alert", None):
+            components["last_system_alert"] = self._last_system_alert
 
         production = None
         try:
@@ -162,10 +167,19 @@ class APIServer:
             self.system.bus.on("consensus.update", self._broadcast_consensus)
             self.system.bus.on("system.state", self._broadcast_state)
             self.system.bus.on("system.health", self._broadcast_health)
+            self.system.bus.on("system.alert", self._record_system_alert)
             self.system.bus.on("system.pulse", self._broadcast_pulse)
             self.system.bus.on("candle.batch", self._broadcast_candle_batch)
             self.system.bus.on("news.hft", self._broadcast_news)
             self.system.bus.on("apex.telemetry", self._broadcast_apex_telemetry)
+
+    async def _record_system_alert(self, payload: dict) -> None:
+        """Keep historical alert metadata separate from current readiness."""
+        self._last_system_alert = {
+            "type": str(payload.get("type", "unknown"))[:64],
+            "source": str(payload.get("source", "unknown"))[:64],
+            "received_at_ns": time.time_ns(),
+        }
 
     async def _broadcast_news(self, payload: dict) -> None:
         """Broadcast high-impact news events to the dashboard."""

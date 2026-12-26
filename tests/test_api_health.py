@@ -147,3 +147,29 @@ def test_operator_component_probes_contain_optional_client_failures() -> None:
         "brain": "ONLINE",
         "sovereign": "ONLINE",
     }
+
+
+@pytest.mark.asyncio
+async def test_health_exposes_bus_counters_and_only_alert_metadata():
+    import asyncio
+
+    from intelligence_bus import SharedIntelligenceBus
+
+    server = _server_with_snapshot("ONLINE")
+    bus = server.system.bus = SharedIntelligenceBus()
+    server._subscribe_to_bus()
+    try:
+        await bus.publish("system.alert", {
+            "source": "AgentC_IBKR", "type": "BROKER_DISCONNECTED", "message": "private"
+        })
+        worker = bus._callback_workers[bus._handler_key(server._record_system_alert)][0]
+        await asyncio.wait_for(worker.join(), 1)
+        health = server._build_health_payload()
+        assert health["status"] == "UP"
+        components = health["components"]
+        assert components["event_bus"]["callbacks"]["system.alert"] == 1
+        assert components["last_system_alert"]["type"] == "BROKER_DISCONNECTED"
+        assert "private" not in json.dumps(health)
+    finally:
+        await bus.stop()
+        server.system.db_conn.close()
