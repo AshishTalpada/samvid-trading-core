@@ -34,3 +34,29 @@ async def test_quotes_reach_candle_history_and_managed_writer():
         assert adapter._queue.empty()
     finally:
         await bus.stop()
+
+
+@pytest.mark.asyncio
+async def test_cancel_mid_flush_preserves_snapshot_and_new_arrivals():
+    started = asyncio.Event()
+    release = asyncio.Event()
+    delivered = []
+
+    class PausedBus:
+        async def publish(self, topic, payload):
+            started.set()
+            await release.wait()
+            delivered.append((payload["symbol"], payload["count"]))
+
+    batcher = TickBatcher(flush_interval_ms=1)
+    for symbol in ("A", "B", "B"):
+        batcher.push(symbol, 10)
+    task = asyncio.create_task(batcher.run(PausedBus()))
+    await asyncio.wait_for(started.wait(), 1)
+    batcher.push("C", 13)
+    task.cancel()
+    await asyncio.sleep(0)
+    release.set()
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 1)
+    assert delivered == [("A", 1), ("B", 2), ("C", 1)]

@@ -165,15 +165,22 @@ class TickBatcher:
         self._running = True
         logger.info(f"TickBatcher: Started — flush interval {self._interval * 1000:.0f}ms")
 
+        pending = None
         try:
             while self._running:
                 await asyncio.sleep(self._interval)
-                await self._flush(bus)
-        except asyncio.CancelledError:
-            # Final flush on shutdown
+                if self._batches:
+                    # Once swapped out, only this task owns the snapshot.
+                    pending = asyncio.create_task(self._flush(bus))
+                    await asyncio.shield(pending)
+                    pending = None
+        finally:
+            self._running = False
+            if pending is not None:
+                await pending
+            # Include arrivals during delivery of the last snapshot.
             await self._flush(bus)
             logger.info("TickBatcher: Shutdown — final flush complete.")
-            raise
 
     def stop(self) -> None:
         self._running = False
