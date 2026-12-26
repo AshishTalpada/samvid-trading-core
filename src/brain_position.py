@@ -180,6 +180,28 @@ class PositionMonitor:
         )
         self.session_pnl += net_pnl
         self._exit_failure_count[pos.symbol] = 0
+        if getattr(self, "bus", None):
+            # Reconciliation can observe the same fill again. Use its original time.
+            ledger_id = getattr(pos, "db_id", 0)
+            event = {
+                "trade_id": getattr(pos, "trade_id", None) or (
+                    f"ledger:{ledger_id}" if ledger_id else None
+                ),
+                "exit_recorded_at": datetime.fromtimestamp(fill_ts, timezone.utc).isoformat(),
+                "symbol": pos.symbol,
+                "pattern": pos.pattern or pos.meta.get("pattern", "UNKNOWN"),
+                "regime": pos.regime_at_entry or self.current_regime,
+                "pnl": net_pnl,
+                "r_multiple": r_multiple,
+                "hold_hours": (fill_ts - entry_ts) / 3600,
+                "exit_type": "BROKER_PROTECTIVE_FILL",
+                "shares_remaining": 0.0,
+                "audit_id": pos.meta.get("governance_audit_id"),
+            }
+            try:
+                await self.bus.publish("trade.exit", event)
+            except Exception:
+                logger.exception("Could not publish confirmed broker exit for %s", pos.symbol)
         logger.warning(
             "IBKR BROKER-NATIVE EXIT FINALIZED [%s]: qty=%.4f price=%.4f net_pnl=%.2f",
             pos.symbol,
@@ -1052,7 +1074,8 @@ class PositionMonitor:
                     "trade.exit",
                     {
                         "trade_id": getattr(pos, "trade_id", None),
-                        "exit_recorded_at": str(now),
+                        "exit_recorded_at": now.isoformat(),
+                        "hold_hours": max(0.0, (now - _safe_entry_time(pos.entry_time)).total_seconds() / 3600),
                         "symbol": pos.symbol,
                         "pnl": realized_net_pnl,
                         "exit_type": exit_type,

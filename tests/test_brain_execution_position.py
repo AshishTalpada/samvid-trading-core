@@ -681,9 +681,22 @@ class TestBrokerExitRealization:
             }
         }
 
+        from intelligence_bus import SharedIntelligenceBus
+
+        paper_brain.bus = SharedIntelligenceBus()
+        exits = paper_brain.bus.subscribe("trade.exit")
         finalized = await paper_brain._finalize_broker_flat_position(pos)
 
         assert finalized is True
+        assert exits.qsize() == 1
+        event = await exits.get()
+        assert event["trade_id"] == f"ledger:{db_id}"
+        assert event["pnl"] == pytest.approx(11.15)
+        assert event["hold_hours"] == pytest.approx(1 / 3, abs=0.001)
+        assert event["exit_type"] == "BROKER_PROTECTIVE_FILL"
+        assert datetime.fromisoformat(event["exit_recorded_at"]).timestamp() == pytest.approx(
+            paper_brain.ibkr_conn._latest_fill_by_symbol["AAPL"]["timestamp"], rel=0, abs=1e-6
+        )
         row = paper_brain.db_conn.execute(
             "SELECT exit_price, outcome, pnl_dollars, net_pnl FROM trades WHERE rowid=?",
             (db_id,),
