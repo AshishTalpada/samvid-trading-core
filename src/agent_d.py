@@ -1397,6 +1397,9 @@ class LiveLearningEngine:
                 "reason TEXT NOT NULL, trade_id TEXT, symbol TEXT, outcome TEXT, pnl TEXT, "
                 "recorded_at TEXT DEFAULT CURRENT_TIMESTAMP)"
             )
+            invalid_cols = {r[1] for r in conn.execute("PRAGMA table_info(learning_invalid_records)")}
+            if "event_json" not in invalid_cols:
+                conn.execute("ALTER TABLE learning_invalid_records ADD COLUMN event_json TEXT")
             conn.commit()
         except Exception as e:
             _lld_logger.warning(f"LiveLearningEngine: cannot ensure table: {e}")
@@ -1528,7 +1531,11 @@ class LiveLearningEngine:
                     except (ValueError, TypeError, OverflowError):
                         pnl = multiple = hours = math.nan
                     reason = None
-                    if identity.upper() in {"", "UNKNOWN", "NONE", "NULL", "N/A"} or not symbol:
+                    if t.get("is_dirty"):
+                        reason = "dirty fill"
+                    elif t.get("exit_type") in {"PARTIAL", "HEARTBEAT_VETO", "LIQUIDATED"}:
+                        reason = "non-training exit: " + t["exit_type"]
+                    elif identity.upper() in {"", "UNKNOWN", "NONE", "NULL", "N/A"} or not symbol:
                         reason = "missing identity"
                     elif isinstance(t.get("pnl"), bool) or not all(
                         math.isfinite(v) for v in (pnl, multiple, hours)
@@ -1559,9 +1566,11 @@ class LiveLearningEngine:
                             continue
                         reason = "repeated exit identity"
                     conn.execute(
-                        "INSERT INTO learning_invalid_records(reason,trade_id,symbol,outcome,pnl) "
-                        "VALUES (?,?,?,?,?)",
-                        (reason, identity, symbol, label, str(t["pnl"]) if t.get("pnl") is not None else None),
+                        "INSERT INTO learning_invalid_records(reason,trade_id,symbol,outcome,pnl,event_json) "
+                        "VALUES (?,?,?,?,?,?)",
+                        (reason, identity, symbol, label,
+                         str(t["pnl"]) if t.get("pnl") is not None else None,
+                         json.dumps(t, default=str)),
                     )
                     _lld_logger.warning("Learning record excluded: %s", reason)
                 conn.commit()
@@ -1892,6 +1901,8 @@ class LiveLearningEngine:
         trade = {
             "trade_id": payload.get("trade_id") or payload.get("id"),
             "exit_recorded_at": payload.get("exit_recorded_at"),
+            "is_dirty": payload.get("is_dirty", False),
+            "exit_type": payload.get("exit_type"),
             "symbol": payload.get("symbol", ""),
             "pattern": payload.get("pattern", "UNKNOWN"),
             "outcome": payload.get("outcome", inferred),
@@ -1940,25 +1951,23 @@ class LiveLearningEngine:
         if (
             self.bus is not None
             and alpha_health.get("status") in {"DECAY", "RETIRE"}
-            and not payload.get("is_dirty", False)
         ):
             await self.bus.publish("alpha.decay", alpha_health)
 
-        is_dirty = payload.get("is_dirty", False)
         # The first activation needs every eligible trade, including the warm-up.
-        if result["matrix_active"] and not is_dirty:
+        if result["matrix_active"]:
             if self._matrix.activated:
                 self._matrix.build([trade], total_count=n, incremental=True)
             else:
                 self._matrix.build(list(self._recent_trades), total_count=n)
 
         # Publish calibration.update so Brain can tune thresholds live
-        if not is_dirty and (n % 10 == 0 or n < 10):
+        if n % 10 == 0 or n < 10:
             await self._publish_calibration()
 
         # Persist dynamic priors after EVERY trade to limit data loss on restart.
         # This prevents 'Amnesia' if the system crashes between the 50-trade cycles.
-        if self._matrix.activated and not is_dirty:
+        if self._matrix.activated:
             await _asyncio.to_thread(self._matrix.save_priors)
             _lld_logger.info(
                 f" [Agent D Evolution]: Trade #{n} integrated. System Wisdom permanently anchored."

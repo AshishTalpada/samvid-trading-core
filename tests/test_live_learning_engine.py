@@ -299,3 +299,24 @@ async def test_matrix_warmup_increment_and_restart_agree(tmp_path, monkeypatch):
     assert after.win_rate == pytest.approx(before.win_rate)
     assert after.avg_r == pytest.approx(before.avg_r)
     assert restored.get_win_rate("flag", "CHALA") == pytest.approx(before.win_rate)
+
+
+@pytest.mark.asyncio
+async def test_nontraining_events_remain_auditable_without_affecting_learning(tmp_path):
+    import json
+
+    path = str(tmp_path / "filtered.db")
+    engine = LiveLearningEngine(db_path=path)
+    for i, flags in enumerate((
+        {"is_dirty": True}, {"exit_type": "PARTIAL"},
+        {"exit_type": "HEARTBEAT_VETO"}, {"exit_type": "LIQUIDATED"},
+    )):
+        await engine._handle_trade_exit(
+            dict(trade_id=str(i + 1), symbol="XYZ", pattern="flag", pnl=-4, r_multiple=-1,
+                 exit_recorded_at="2026-06-22T14:00:00+00:00", **flags)
+        )
+    assert engine._n_trades == LiveLearningEngine(db_path=path)._n_trades == 0
+    with sqlite3.connect(path) as db:
+        rows = db.execute("SELECT event_json FROM learning_invalid_records").fetchall()
+        assert len(rows) == 4
+        assert all(json.loads(row[0])["pattern"] == "flag" for row in rows)
