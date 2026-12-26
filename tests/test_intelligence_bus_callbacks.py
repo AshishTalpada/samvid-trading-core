@@ -85,3 +85,31 @@ async def test_burst_fanout_with_slow_consumer_and_read_only_activity():
         assert bus.get_stats()["handler_errors"] == 0
     finally:
         await bus.stop()
+
+
+@pytest.mark.asyncio
+async def test_market_snapshot_reaches_agent_b_without_mutating_source():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+
+    from agent_b import AgentB
+    from brain_data import DataProvider
+
+    bus = SharedIntelligenceBus()
+    provider = DataProvider()
+    provider.bus = bus
+    provider._safe_publish = bus.publish
+    provider._get_vix = AsyncMock(return_value=16)
+    provider.last_tick_prices = {"XYZ": 12}
+    classifier = Mock()
+    classifier.classify.return_value = SimpleNamespace(name="test", effective_modifier=1)
+    agent = AgentB(bus=bus, classifier=classifier)
+    try:
+        snapshot = await provider._fetch_market_snapshot("XYZ")
+        worker = bus._callback_workers[bus._handler_key(agent.on_market_snapshot)][0]
+        await asyncio.wait_for(worker.join(), 1)
+        classifier.classify.assert_called_once_with(snapshot)
+        assert classifier.classify.call_args.args[0] is not snapshot
+        assert bus.get_stats()["handler_errors"] == 0
+    finally:
+        await bus.stop()

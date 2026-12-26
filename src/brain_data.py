@@ -327,6 +327,8 @@ class DataProvider:
                     snapshot["price"] = latest_close
                     snapshot["price_change_pct"] = (latest_close - prev_close) / (prev_close + 1e-10)
 
+            if snapshot["price"] is not None and getattr(self, "bus", None) is not None:
+                await self._safe_publish("market.snapshot", dict(snapshot))
             return snapshot
         except Exception as e:
             logger.error("Error fetching market snapshot for %s: %s", symbol, e)
